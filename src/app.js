@@ -148,6 +148,32 @@
   let allocated = new Set();
   let allocatedEdges = new Set();
   let searchMatches = [];
+  // Stat totals: the summed stat clicked in the side panel ("#% increased
+  // maximum Life", or "ks:<keystone>"); every node giving it is ringed.
+  let statKey = null;
+  const statKeyOf = line => String(line).replace(/\d+(\.\d+)?/g, '#').trim();
+  const linesOf = arr => (arr || []).flatMap(x => String(x).split('\n')).map(x => x.trim()).filter(Boolean);
+  function statHits() {
+    if (!statKey) return null;
+    const data = T().data, st = S();
+    const tree = [], cl = [];
+    const ks = statKey.startsWith('ks:') ? statKey.slice(3) : null;
+    for (let i = 0; i < data.nodes.length; i++) {
+      const n = data.nodes[i];
+      if (n.type === 'start' || n.type === 'label') continue;
+      if (ks) { if (n.type === 'keystone' && n.name === ks) tree.push([i, false]); continue; }
+      if (linesOf(n.s).some(l => statKeyOf(l) === statKey)) { tree.push([i, false]); continue; }
+      // masteries: any effect that gives it (counts as taken only if chosen)
+      if (n.choices) {
+        const c = n.choices.find(c => linesOf(c.s).some(l => statKeyOf(l) === statKey));
+        if (c) tree.push([i, String(st.choices[n.id]) !== String(c.id)]);
+      }
+    }
+    for (const e of clusters.all) for (const n of e.nodes) {
+      if (ks ? n.type === 'keystone' && n.name === ks : linesOf(n.sd).some(l => statKeyOf(l) === statKey)) cl.push([e, n]);
+    }
+    return { tree, cl };
+  }
   let searchCursor = -1;
   let hover = -1;
 
@@ -324,6 +350,25 @@
     // cluster jewel expansions
     drawClusters(px);
     ctx.globalAlpha = 1;
+    // nodes giving the stat clicked in Stat totals: taken ones get a glow and a
+    // solid ring, the rest of the tree a dashed ring in the same colour
+    const sh = statHits();
+    if (sh) {
+      const mark = (x, y, r0, taken) => {
+        const r = r0 + Math.max(16, 3 * px);
+        if (taken) {
+          ctx.beginPath(); ctx.arc(x, y, r + Math.max(10, 2 * px), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(79, 209, 232, 0.35)'; ctx.fill();
+          ring(x, y, r, '#4fd1e8', Math.max(16, 3 * px));
+        } else {
+          ctx.setLineDash([Math.max(18, 3.5 * px), Math.max(12, 2.5 * px)]);
+          ring(x, y, r, 'rgba(79, 209, 232, 0.8)', Math.max(9, 1.6 * px));
+          ctx.setLineDash([]);
+        }
+      };
+      for (const [i, notChosen] of sh.tree) { const n = data.nodes[i]; mark(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px), allocated.has(i) && !notChosen); }
+      for (const [e, n] of sh.cl) mark(n.x, n.y, Math.max(clusterNodeRadius(n), 2.5 * px), e.live && e.alloc.has(n.index));
+    }
 
     // labels (screen space)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1169,21 +1214,38 @@
     const items = [...groups.entries()].map(([key, g]) => {
       let k = 0;
       const text = key.replace(/#/g, () => fmt(g.nums[k++]));
-      return { text: g.nums.length ? text : (g.count > 1 ? `${text} (x${g.count})` : text), count: g.count };
+      return { key, text: g.nums.length ? text : (g.count > 1 ? `${text} (x${g.count})` : text), count: g.count };
     }).sort((a, b) => b.count - a.count || a.text.localeCompare(b.text));
     const ul = $('statList');
     ul.innerHTML = '';
     if (!items.length && !keystones.length) { ul.innerHTML = '<li class="muted">Click nodes on the tree to add targets. Their stats add up here.</li>'; return; }
+    const pick = (li, key) => {
+      li.classList.add('pickable');
+      if (key === statKey) li.classList.add('sel');
+      li.onclick = () => { statKey = statKey === key ? null : key; dirty = true; renderStats(); };
+      if (key === statKey) {
+        const h = statHits();
+        const all = h.tree.length + h.cl.length;
+        const taken = h.tree.filter(([i, nc]) => allocated.has(i) && !nc).length + h.cl.filter(([e, n]) => e.live && e.alloc.has(n.index)).length;
+        const info = document.createElement('div');
+        info.className = 'statInfo';
+        info.textContent = `${taken} on your path (solid rings), ${all - taken} more on the tree (dashed). Click again to hide.`;
+        li.appendChild(info);
+      }
+    };
     for (const n of keystones) {
       const li = document.createElement('li');
       li.className = 'keystone';
       li.textContent = n.name;
       li.title = (n.s || []).join('\n');
+      pick(li, 'ks:' + n.name);
       ul.appendChild(li);
     }
     for (const it of items) {
       const li = document.createElement('li');
       li.textContent = it.text;
+      li.title = 'Click to ring every passive that gives this';
+      pick(li, it.key);
       ul.appendChild(li);
     }
     if (open) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = `${open} mastery effect${open === 1 ? '' : 's'} not chosen yet (pick above)`; ul.appendChild(li); }
@@ -1239,6 +1301,7 @@
     if (kind === state.kind) return;
     savedViews[state.kind] = { ...view };
     state.kind = kind;
+    statKey = null;
     save();
     if (savedViews[kind]) Object.assign(view, savedViews[kind]); else fit();
     $('search').value = ''; runSearch();

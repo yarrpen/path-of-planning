@@ -54,7 +54,11 @@ input[type=search] { width: 100%; }
 .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .stats { list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .stats li { padding: 2px 0; border-bottom: 1px solid #1f232c; white-space: pre-line; }
-.stats li.keystone { color: #cdb6ff; font-weight: 600; cursor: help; }
+.stats li.pickable { cursor: pointer; }
+.stats li.pickable:hover { background: #1a1f29; }
+.stats li.sel { background: rgba(79, 209, 232, 0.14); box-shadow: inset 3px 0 0 #4fd1e8; padding-left: 6px; }
+.stats .statInfo { font-size: 11px; color: #8fdcec; margin-top: 2px; font-weight: normal; }
+.stats li.keystone { color: #cdb6ff; font-weight: 600; }
 #targetList:not(:empty) { margin-bottom: 8px; }
 .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .buttons button, #zoom button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);

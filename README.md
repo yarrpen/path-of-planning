@@ -26,7 +26,9 @@ Rebuild it with `npm run build:html`.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.
 - The side panel's **Stat totals** adds up every allocated passive's bonuses
   (for example all the "% increased maximum Life" in one line), with keystones
-  listed by name at the top. Masteries and atlas choice notables on the path get
+  listed by name at the top. Click a total to ring every passive that gives
+  it: solid rings with a glow on your path, dashed rings on the rest of the
+  tree (click again to hide). Masteries and atlas choice notables on the path get
   a dropdown there to pick their effect, which then counts in the totals.
 - The panel shows points used out of the total available (123 passive, 150 atlas)
   and adds up the stats of everything allocated.
