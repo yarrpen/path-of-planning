@@ -24,7 +24,10 @@ Rebuild it with `npm run build:html`.
 - **Right click** a node to avoid it. Paths will route around it.
 - **Click another class's start** (or use the Class dropdown) to switch class.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.
-- Masteries and atlas choice notables get a dropdown in the target list to pick the effect.
+- The side panel's **Stat totals** adds up every allocated passive's bonuses
+  (for example all the "% increased maximum Life" in one line), with keystones
+  listed by name at the top. Masteries and atlas choice notables on the path get
+  a dropdown there to pick their effect, which then counts in the totals.
 - The panel shows points used out of the total available (123 passive, 150 atlas)
   and adds up the stats of everything allocated.
 - **Search** results get red circles.

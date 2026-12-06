@@ -990,17 +990,22 @@
     // targets
     const list = $('targetList');
     list.innerHTML = '';
-    $('targetCount').textContent = tc ? `(${tc})` : '';
-    for (const id of st.targets) {
+    $('targetCount').textContent = tc ? `(${tc} target${tc === 1 ? '' : 's'})` : '';
+    // the nodes are on the tree already: only the ones with a choice to make
+    // (masteries) are listed here, above the summed-up stats
+    const withChoice = [...new Set([...st.targets, ...[...allocated].map(i => data.nodes[i].id)])];
+    for (const id of withChoice) {
       const i = idxOf(id);
       if (i === undefined) continue;
       const n = data.nodes[i];
+      if (!n.choices) continue;
       const li = document.createElement('li');
       li.innerHTML = `<span class="dot"></span><span class="name"></span><button class="x" title="Remove">&times;</button>`;
       li.querySelector('.dot').style.background = nodeColor(n);
       li.querySelector('.name').textContent = n.name || '(unnamed)';
       li.querySelector('.name').title = n.s.join('\n');
-      li.querySelector('.x').onclick = ev => { ev.stopPropagation(); toggleTarget(i); };
+      if (st.targets.includes(id)) li.querySelector('.x').onclick = ev => { ev.stopPropagation(); toggleTarget(i); };
+      else li.querySelector('.x').remove();
       li.onclick = () => centerOn(i, 0.2);
       li.onmouseenter = () => { hover = i; dirty = true; };
       li.onmouseleave = () => { hover = -1; dirty = true; };
@@ -1142,28 +1147,46 @@
       else groups.set(key, { nums, count: 1 });
     };
     const root = rootIndex();
+    const keystones = [];
+    const addAll = lines => { for (const s of lines || []) for (const l of String(s).split('\n')) if (l.trim()) add(l.trim()); };
+    let open = 0;   // masteries allocated without a chosen effect
     for (const i of allocated) {
       if (i === root) continue;
       const n = data.nodes[i];
-      for (const s of n.s) add(s);
-      if (n.choices && st.choices[n.id] !== undefined) {
-        const c = n.choices.find(c => c.id === st.choices[n.id]);
-        if (c) for (const s of c.s) add(s);
+      if (n.type === 'keystone') { keystones.push(n); continue; }
+      addAll(n.s);
+      if (n.choices) {
+        const c = st.choices[n.id] !== undefined && n.choices.find(c => c.id === st.choices[n.id]);
+        if (c) addAll(c.s); else if (n.type === 'mastery') open++;
       }
     }
+    // cluster jewel nodes with known stats (typed jewels, named notables)
+    for (const e of clusters.all) {
+      if (!e.live) continue;
+      for (const n of e.nodes) if (e.alloc.has(n.index) && n.sd) { if (n.type === 'keystone') keystones.push({ name: n.name, s: n.sd }); else addAll(n.sd); }
+    }
+    const fmt = v => Number.isInteger(v) ? v : +v.toFixed(2);
     const items = [...groups.entries()].map(([key, g]) => {
       let k = 0;
-      const text = key.replace(/#/g, () => { const v = g.nums[k++]; return Number.isInteger(v) ? v : v.toFixed(1); });
+      const text = key.replace(/#/g, () => fmt(g.nums[k++]));
       return { text: g.nums.length ? text : (g.count > 1 ? `${text} (x${g.count})` : text), count: g.count };
     }).sort((a, b) => b.count - a.count || a.text.localeCompare(b.text));
     const ul = $('statList');
     ul.innerHTML = '';
-    if (!items.length) { ul.innerHTML = '<li class="muted">Nothing allocated yet.</li>'; return; }
+    if (!items.length && !keystones.length) { ul.innerHTML = '<li class="muted">Click nodes on the tree to add targets. Their stats add up here.</li>'; return; }
+    for (const n of keystones) {
+      const li = document.createElement('li');
+      li.className = 'keystone';
+      li.textContent = n.name;
+      li.title = (n.s || []).join('\n');
+      ul.appendChild(li);
+    }
     for (const it of items) {
       const li = document.createElement('li');
       li.textContent = it.text;
       ul.appendChild(li);
     }
+    if (open) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = `${open} mastery effect${open === 1 ? '' : 's'} not chosen yet (pick above)`; ul.appendChild(li); }
   }
 
   // ---------- actions ----------
