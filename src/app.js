@@ -1596,7 +1596,22 @@
   $('classSelect').innerHTML = DATA.passive.classes.map((c, i) => `<option value="${i}">${c}</option>`).join('');
   $('classSelect').value = state.passive.classIndex;
   $('classSelect').onchange = e => setClass(Number(e.target.value));
-  $('clearTargets').onclick = () => { if (!S().targets.length) return; pushHistory(); S().targets = []; S().choices = {}; S().jewels = {}; save(); recompute(); };
+  // Clear: every target, and the imported tree too (an import keeps its nodes
+  // in "fixed", which used to survive this). Start over also drops the
+  // avoided nodes and group highlights. Both can be undone with Ctrl+Z.
+  function clearPlan(all) {
+    const st = S();
+    const empty = !st.targets.length && !(st.fixed && st.fixed.length) && !Object.keys(st.jewels || {}).length && (!all || !st.avoid.length);
+    if (empty) { if (all) toast('Nothing to clear'); return; }
+    pushHistory();
+    if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
+    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {};
+    if (all) { st.avoid = []; st.highlight = []; statKey = null; }
+    save(); recompute();
+    toast(all ? `Started over on the ${state.kind} tree (Ctrl+Z to undo)` : 'Cleared (Ctrl+Z to undo)');
+  }
+  $('clearTargets').onclick = () => clearPlan(false);
+  $('startOver').onclick = () => clearPlan(true);
   $('clearClusters').onclick = () => { if (!Object.keys(S().jewels || {}).length) return; pushHistory(); S().jewels = {}; save(); recompute(); };
   $('clearAvoid').onclick = () => { if (!S().avoid.length) return; pushHistory(); S().avoid = []; save(); recompute(); };
   $('zoomIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };

@@ -54,7 +54,7 @@
       </section>
 
       <section>
-        <div class="sectionHead"><h3>Stat totals <span id="targetCount" class="muted"></span></h3><button id="clearTargets" class="link" title="Clears every target">Clear</button></div>
+        <div class="sectionHead"><h3>Stat totals <span id="targetCount" class="muted"></span></h3><button id="clearTargets" class="link" title="Clears every target and any imported tree">Clear</button></div>
         <div id="unreachable" class="warn small" hidden></div>
         <ul id="targetList" class="list"></ul>
         <ul id="statList" class="stats"></ul>
@@ -98,6 +98,7 @@
       </section>
 
       <section class="buttons">
+        <button id="startOver" title="Empties this tree: targets, imported nodes, cluster jewels, avoided nodes and highlights. Ctrl+Z undoes it.">Start over</button>
         <button id="exportBtn">Export build</button>
         <button id="importBtn">Import file</button>
         <button id="copyCode">Copy PoB code</button>
