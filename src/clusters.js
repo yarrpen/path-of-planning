@@ -285,6 +285,8 @@
       });
       if (item && item.name) jewels[socket].label = item.name;
       if (item && item.notables.length) jewels[socket].notableNames = item.notables;
+      // the jewel's own enchant and notables, so a PoB code written later keeps them
+      if (item) jewels[socket].item = { kind, grants: item.grants, notables: item.notables };
     }
     // allocated sockets inside clusters are plain tree ids: add their slots
     const idSet = new Set(ids);

@@ -46,7 +46,7 @@ const pobXml = `<?xml version="1.0" encoding="UTF-8"?>
 const pobCode = require('zlib').deflateSync(pobXml, { level: 9 }).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 assert.ok(pobBytes(pobCode));
 assert.ok(!pobBytes('AAAABgMBAAA'));
-const syncCheck = decodePob(pobCode).then(l => {
+const syncCheck = decodePob(pobCode).then(async l => {
   assert.strictEqual(l.title, 'Final');
   assert.strictEqual(l.classIndex, 3);
   assert.deepStrictEqual(l.ids, [100, 200, 300]);
@@ -56,6 +56,18 @@ const syncCheck = decodePob(pobCode).then(l => {
   assert.strictEqual(pobRawUrl('https://pastebin.com/Xyz12AB'), 'https://pastebin.com/raw/Xyz12AB');
   assert.strictEqual(pobRawUrl('https://poe.ninja/pob/1a2b'), 'https://poe.ninja/poe1/pob/raw/1a2b');
   assert.strictEqual(pobRawUrl('https://www.pathofexile.com/passive-skill-tree/AAAABg'), null);
+  // writing PoB codes: read back by the same parser
+  const T = require('../src/treelink.js');
+  const out = await T.encodePob({ className: 'Witch', classId: 3, nodes: [100, 200, 2491], clusterIds: [65760, 65762],
+    choices: { 200: 1234 }, jewels: { 2491: { kind: 'large', passives: 8, notables: 3, sockets: 2, label: "Kitava's Gift" } } });
+  const back = await T.decodePob(out);
+  assert.strictEqual(back.classIndex, 3);
+  assert.deepStrictEqual(back.ids.slice().sort((a, b) => a - b), [100, 200, 2491]);
+  assert.deepStrictEqual(back.clusterIds.slice().sort((a, b) => a - b), [65760, 65762]);
+  assert.strictEqual(back.choices[200], 1234);
+  const jw = back.clusterJewels[0];
+  assert.deepStrictEqual([jw.size, jw.passives, jw.notables.length, jw.sockets, jw.name], [2, 8, 3, 2, "Kitava's Gift"]);
+  assert.strictEqual(T.decodeTreeLink(T.encodeTreeLink({ kind: 'passive', classIndex: 4, nodes: [5, 6], clusterIds: [65536 + 21] })).clusterIds[0], 65557);
   console.log('treelink OK (incl. Path of Building)');
 });
 syncCheck.catch(e => { console.error(e); process.exit(1); });

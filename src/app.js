@@ -575,6 +575,7 @@
   } catch (e) { worker = null; }
 
   function recompute() {
+    updateCopyLabel();
     const st = S();
     const root = rootIndex();
     refreshClusters();
@@ -1480,21 +1481,41 @@
     try { loadBuild(JSON.parse(await f.text())); } catch (err) { toast('Could not read that file'); }
     e.target.value = '';
   };
-  function treeLink() {
+  // What the allocated tree is, in tree ids: plain nodes (nested cluster sockets
+  // included), PoB cluster node ids, mastery choices and the jewels in use.
+  function sharedTree() {
     const st = S(), data = T().data;
     const nodes = result.nodes.map(i => data.nodes[i]).filter(n => n.type !== 'start').map(n => n.id);
-    const clusterIds = [];
+    const clusterIds = [], jewels = {};
     for (const e of clusters.all) {
       if (!e.live) continue;
+      if (st.jewels && st.jewels[e.socketId]) jewels[e.socketId] = Object.assign({}, st.jewels[e.socketId], e.jewel);
       for (const n of e.nodes) if (e.alloc.has(n.index)) (n.id >= 65536 ? clusterIds : nodes).push(n.id);
     }
     const have = new Set(nodes);
     const choices = Object.fromEntries(Object.entries(st.choices || {}).filter(([id]) => have.has(Number(id))));
-    return TreeLink.encodeTreeLink({ kind: state.kind, classIndex: state.kind === 'passive' ? st.classIndex : 0,
-      nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices });
+    return { kind: state.kind, classIndex: state.kind === 'passive' ? st.classIndex : 0,
+      nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices, jewels };
+  }
+  const treeLink = () => TreeLink.encodeTreeLink(sharedTree());
+  // Passive trees are shared as Path of Building codes. PoB has no atlas
+  // tree, so the atlas still copies the official atlas link.
+  async function shareCode() {
+    if (state.kind === 'atlas') return treeLink();
+    const t = sharedTree(), data = T().data;
+    return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
+      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink() });
+  }
+  function updateCopyLabel() {
+    $('copyCode').textContent = state.kind === 'atlas' ? 'Copy atlas link' : 'Copy PoB code';
+    $('copyCode').title = state.kind === 'atlas' ? 'Copies the official atlas tree link (Path of Building has no atlas tree)'
+      : 'Copies a Path of Building code: paste it into PoB with Import/Export > Import from code';
   }
   $('copyCode').onclick = async () => {
-    try { await navigator.clipboard.writeText(treeLink()); toast('Tree link copied: opens in Path of Building and on pathofexile.com'); }
+    try {
+      await navigator.clipboard.writeText(await shareCode());
+      toast(state.kind === 'atlas' ? 'Atlas link copied' : 'PoB code copied: in PoB use Import/Export Build > Import');
+    }
     catch (e) { toast('Clipboard not available'); }
   };
   $('pasteCode').onclick = async () => {
@@ -1563,7 +1584,7 @@
   window.addEventListener('resize', resize);
 
   // test hook
-  window.__planner = { treeLink: () => treeLink(), screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+  window.__planner = { treeLink: () => treeLink(), shareCode, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
 
   resize();
   fit();

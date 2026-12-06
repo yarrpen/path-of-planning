@@ -51,9 +51,12 @@ Rebuild it with `npm run build:html`.
   Clicking a socket inside a cluster asks again (medium, small or regular).
   Edit or remove jewels under "Cluster jewels" in the side panel. The overlay
   draws the cluster path too, and clicking those nodes in game ticks them off.
-- **Import file / Export build** load and save a `.json` file. **Copy tree link**
-  puts an official pathofexile.com tree link on the clipboard (with cluster
-  nodes and mastery choices), which Path of Building and the website open. Your current plan is also saved automatically.
+- **Import file / Export build** load and save a `.json` file. **Copy PoB code**
+  puts a Path of Building code on the clipboard (in PoB: Import/Export Build >
+  Import from code). It holds the tree, mastery choices and your cluster jewels,
+  so cluster sizes and notables come back exactly. Jewels you set up by hand get
+  stand-in enchants and notables with the same shape. PoB has no atlas tree, so
+  on the atlas the button copies the official atlas link instead. Your current plan is also saved automatically.
 - **Paste link / code** accepts:
   - Path of Building codes ("Generate" in PoB's Import/Export tab) and PoB share
     links: pobb.in, pastebin.com, poe.ninja/pob, pob.codes, rentry, poedb, maxroll.

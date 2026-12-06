@@ -170,7 +170,7 @@
     const items = {};
     const itemRe = /<Item\b([^>]*)>([\s\S]*?)<\/Item>/g;
     let m;
-    while ((m = itemRe.exec(xml))) items[attrs(m[1]).id] = m[2];
+    while ((m = itemRe.exec(xml))) items[attrs(m[1]).id] = m[2].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
     const SIZES = ['Small', 'Medium', 'Large'];
     const jewelOf = text => {
       const lines = text.split('\n').map(l => l.replace(/\{[^}]*\}/g, '').trim()).filter(Boolean);
@@ -214,7 +214,60 @@
     return parsePobXml(await inflate(pobBytes(code)));
   }
 
-  const api = { decodeTreeLink, encodeTreeLink, pobRawUrl, pobBytes, decodePob, parsePobXml };
+  // ---------- writing Path of Building codes ----------
+  const xmlEsc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+  // Stand-in jewels for clusters the planner only knows by shape: a real
+  // enchant with notables it can roll, so PoB lays out the same nodes.
+  const POB_FILL = {
+    small: { grants: '4% increased maximum Life', notables: ["Gladiator's Fortitude", 'Towering Threat', 'Flow of Life'] },
+    medium: { grants: '15% increased Critical Strike Chance', notables: ['Precise Retaliation', 'Skullbreaker', 'Pressure Points', 'Overwhelming Malice'] },
+    large: { grants: '12% increased Physical Damage', notables: ['Iron Breaker', 'Master the Fundamentals', 'Force Multiplier', 'Furious Assault', 'Grim Oath', 'Battle-Hardened'] },
+  };
+  function pobJewelText(j) {
+    const fill = POB_FILL[j.kind];
+    const own = j.item && j.item.kind === j.kind ? j.item : null;
+    const names = [...new Set([...(own && own.notables || []), ...fill.notables])].slice(0, j.notables);
+    const base = j.kind[0].toUpperCase() + j.kind.slice(1) + ' Cluster Jewel';
+    const imp = [`{crafted}Adds ${j.passives} Passive Skills`];
+    if (j.sockets) imp.push(`{crafted}${j.sockets} Added Passive Skill${j.sockets > 1 ? 's are Jewel Sockets' : ' is a Jewel Socket'}`);
+    imp.push(`{crafted}Added Small Passive Skills grant: ${own && own.grants || fill.grants}`);
+    return ['Rarity: RARE', j.label || 'Planner Cluster', base, 'Item Level: 84', 'LevelReq: 54', `Implicits: ${imp.length}`, ...imp,
+      ...names.map(n => `1 Added Passive Skill is ${n}`)].join('\n');
+  }
+  // o: { className, classId, nodes (tree ids, nested sockets included), clusterIds,
+  //      choices {node: effect}, jewels {socketId: jewel} for the allocated sockets }
+  function pobXml(o) {
+    const items = [], sockets = [];
+    for (const [sid, j] of Object.entries(o.jewels || {})) {
+      if (!j || !POB_FILL[j.kind]) continue;
+      items.push(`<Item id="${items.length + 1}">\n${xmlEsc(pobJewelText(j))}\n</Item>`);
+      sockets.push(`<Socket nodeId="${sid}" itemId="${items.length}"/>`);
+    }
+    const mastery = Object.entries(o.choices || {}).map(([n, e]) => `{${n},${e}}`).join(',');
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding>\n' +
+      `<Build level="100" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="None" mainSocketGroup="1" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
+      '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1"/></Skills>\n' +
+      `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'PoE Tree Planner')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="0" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
+      `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
+      `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
+      `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil"/>\n</Items>\n` +
+      '<Config/>\n</PathOfBuilding>\n';
+  }
+  async function deflate(str) {
+    if (typeof CompressionStream === 'function') {
+      const stream = new Blob([new TextEncoder().encode(str)]).stream().pipeThrough(new CompressionStream('deflate'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    return new Uint8Array(require('zlib').deflateSync(Buffer.from(str, 'utf8'), { level: 9 }));
+  }
+  async function encodePob(o) {
+    const b = await deflate(pobXml(o));
+    let bin = '';
+    for (let i = 0; i < b.length; i += 8192) bin += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    return (typeof btoa === 'function' ? btoa(bin) : Buffer.from(bin, 'binary').toString('base64')).replace(/\+/g, '-').replace(/\//g, '_');
+  }
+
+  const api = { decodeTreeLink, encodeTreeLink, pobRawUrl, pobBytes, decodePob, parsePobXml, pobXml, encodePob };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.TreeLink = api;
 })(typeof window !== 'undefined' ? window : globalThis);
