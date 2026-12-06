@@ -23,7 +23,7 @@ Rebuild it with `npm run build:html`.
 - **Left click** a node to make it a target. Click again to remove it.
 - **Right click** a node to avoid it. Paths will route around it.
 - **Click another class's start** (or use the Class dropdown) to switch class.
-- **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo.
+- **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.
 - Masteries and atlas choice notables get a dropdown in the target list to pick the effect.
 - The panel shows points used out of the total available (123 passive, 150 atlas)
   and adds up the stats of everything allocated.
@@ -51,8 +51,9 @@ Rebuild it with `npm run build:html`.
   Clicking a socket inside a cluster asks again (medium, small or regular).
   Edit or remove jewels under "Cluster jewels" in the side panel. The overlay
   draws the cluster path too, and clicking those nodes in game ticks them off.
-- **Import file / Export build** load and save a `.json` file. **Copy code**
-  puts a build code on the clipboard. Your current plan is also saved automatically.
+- **Import file / Export build** load and save a `.json` file. **Copy tree link**
+  puts an official pathofexile.com tree link on the clipboard (with cluster
+  nodes and mastery choices), which Path of Building and the website open. Your current plan is also saved automatically.
 - **Paste link / code** accepts:
   - Path of Building codes ("Generate" in PoB's Import/Export tab) and PoB share
     links: pobb.in, pastebin.com, poe.ninja/pob, pob.codes, rentry, poedb, maxroll.
@@ -82,7 +83,7 @@ both let clicks pass through to the game. Pick either or both in the planner.
 
 ### Lining the path up with the game
 
-**Snap (Ctrl+Shift+S, or Snap to game in the planner).** Open the tree in game
+**Snap (Ctrl+Shift+S).** Open the tree in game
 and press Ctrl+Shift+S. The app takes one screenshot of your main monitor,
 finds where the tree is and how far it is zoomed, and puts the drawing on top.
 The first snap searches every zoom level and takes several seconds. Later
@@ -135,7 +136,7 @@ doesn't show up at all.
 **By hand (Ctrl+Shift+A)**, if the snap can't find the tree:
 
 1. Open the passive (or atlas) tree in game.
-2. Press **Ctrl+Shift+A** (or **Line up by hand** in the planner). The whole
+2. Press **Ctrl+Shift+A**. The whole
    tree appears faintly in blue on top of the game.
 3. **Drag** to move it and **scroll** to zoom it until the blue nodes sit on the
    game's nodes. **Shift+scroll** zooms finely, the **arrow keys** nudge by a pixel.
@@ -146,7 +147,7 @@ The lineup is saved for each tree.
 
 - Run Path of Exile in **Windowed Fullscreen** (or Windowed). True fullscreen
   hides every other window, so no overlay can show there.
-- **Show overlay** in the planner's side panel, or **Ctrl+Shift+O** anywhere.
+- **Ctrl+Shift+O** anywhere shows or hides the overlay.
 - **Clicking any node on the path** in game marks it allocated (a plain click,
   not a drag): the line turns green up to it and the points count goes up.
   Clicking a step's numbered target ticks the whole step off. This needs the path lined up with the game; turn it off with

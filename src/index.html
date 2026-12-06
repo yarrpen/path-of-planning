@@ -15,7 +15,7 @@
         <div id="altText"></div>
         <div class="buttons"><button id="altShow" class="primary">Show the alternative</button><button id="altKeep">Keep the import</button><button id="altAccept" class="primary">Use the alternative</button><button id="altBack">Back to the import</button></div>
       </div>
-      <div id="hint">Left click: target a node &middot; Right click: avoid a node &middot; Drag: pan &middot; Wheel: zoom &middot; Ctrl+Z: undo &middot; Touch: drag, pinch, tap to target, hold to avoid</div>
+      <div id="hint">Left click: target a node &middot; Right click: avoid a node &middot; Drag: pan &middot; Wheel: zoom &middot; Ctrl+Z / Ctrl+Y: undo / redo &middot; Touch: drag, pinch, tap to target, hold to avoid</div>
       <div id="zoom">
         <button id="zoomIn" title="Zoom in">+</button>
         <button id="zoomOut" title="Zoom out">&minus;</button>
@@ -92,8 +92,7 @@
           <label id="ovExcludeRow" hidden title="Windows 10 (2004) or newer: the overlay is invisible to screenshots, so snapping never sees the app's own lines and nothing blinks. Turn off only if the overlay doesn't show at all."><input type="checkbox" id="ovExclude" checked> Leave the overlay out of screenshots</label>
           <span id="hookWarn" class="warn small" hidden></span>
         </div>
-        <div class="buttons"><button id="overlayToggle">Show overlay</button><button id="overlaySnap">Snap to game</button><button id="overlayAlign">Line up by hand</button>
-          <button id="overlayReset">Reset progress</button><button id="overlayCalibrate" hidden title="Zoom the game fully out first. Then: line up by hand, scroll in a few steps, line up by hand again. Measures how far one scroll step zooms the game.">Calibrate zoom</button><button id="overlayForget" hidden title="Drops the hand calibration so snapping and the automatic checks work again">Forget calibration</button><button id="overlaySaveShot" title="Saves the last screenshot the app took to your desktop, so you can share it if snapping misses">Save last screenshot</button></div>
+        <div class="buttons"><button id="overlayReset">Reset progress</button><button id="overlayCalibrate" hidden title="Zoom the game fully out first. Then: line up by hand, scroll in a few steps, line up by hand again. Measures how far one scroll step zooms the game.">Calibrate zoom</button><button id="overlayForget" hidden title="Drops the hand calibration so snapping and the automatic checks work again">Forget calibration</button><button id="overlaySaveShot" title="Saves the last screenshot the app took to your desktop, so you can share it if snapping misses">Save last screenshot</button></div>
         <div id="saveShotMsg" class="muted small"></div>
         <div id="zoomInfo" class="muted small" hidden></div>
         <div class="muted small" style="margin-top:6px">Run the game in Windowed Fullscreen.</div>
@@ -102,10 +101,9 @@
       </section>
 
       <section class="buttons">
-        <button id="undo">Undo</button>
         <button id="exportBtn">Export build</button>
         <button id="importBtn">Import file</button>
-        <button id="copyCode">Copy code</button>
+        <button id="copyCode" title="Copies an official pathofexile.com tree link. Path of Building and the game's website can open it.">Copy tree link</button>
         <button id="pasteCode">Paste link / code</button>
         <input id="importFile" type="file" accept=".json,application/json" hidden>
       </section>

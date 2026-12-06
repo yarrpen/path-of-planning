@@ -42,6 +42,7 @@
     const ver = ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3];
     const ids = [];
     const choices = {};
+    const clusterIds = [];
     const ppCount = b.length >= 7 ? b[5] + b[6] * 256 : -1;
     if ((/poeplanner\.com/.test(lower) || ver > 6) && ppCount >= 0 && 7 + ppCount * 2 <= b.length) {
       for (let i = 7; i < 7 + ppCount * 2; i += 2) ids.push(b[i] + b[i + 1] * 256);
@@ -56,7 +57,7 @@
     if (ver >= 5 && end < b.length) {
       p = end;
       const clusters = b[p++] || 0;
-      p += clusters * 2;
+      for (let k = 0; k < clusters && p + 1 < b.length; k++, p += 2) clusterIds.push(65536 + (b[p] << 8) + b[p + 1]);
       if (ver >= 6 && p < b.length) {
         const masteries = b[p++] || 0;
         for (let k = 0; k < masteries && p + 3 < b.length + 0; k++, p += 4) {
@@ -66,7 +67,24 @@
         }
       }
     }
-    return { kindHint, classIndex, ids, choices, format: 'official' };
+    return { kindHint, classIndex, ids, choices, clusterIds, format: 'official' };
+  }
+
+  // Official pathofexile.com tree link (version 6), which PoB and the game's site read.
+  function encodeTreeLink(o) {
+    const nodes = o.nodes || [], clusters = o.clusterIds || [], choices = Object.entries(o.choices || {});
+    const b = [0, 0, 0, 6, o.classIndex || 0, o.ascendancy || 0, nodes.length & 255];
+    const u16 = v => b.push((v >> 8) & 255, v & 255);
+    nodes.forEach(u16);
+    b.push(clusters.length & 255);
+    clusters.forEach(id => u16(id - 65536));
+    b.push(choices.length & 255);
+    for (const [node, effect] of choices) { u16(Number(effect)); u16(Number(node)); }
+    let bin = '';
+    for (const x of b) bin += String.fromCharCode(x);
+    const code = (typeof btoa === 'function' ? btoa(bin) : Buffer.from(bin, 'binary').toString('base64'))
+      .replace(/\+/g, '-').replace(/\//g, '_');
+    return `https://www.pathofexile.com/${o.kind === 'atlas' ? 'atlas' : 'passive'}-skill-tree/${code}`;
   }
 
   // ---------- Path of Building ----------
@@ -196,7 +214,7 @@
     return parsePobXml(await inflate(pobBytes(code)));
   }
 
-  const api = { decodeTreeLink, pobRawUrl, pobBytes, decodePob, parsePobXml };
+  const api = { decodeTreeLink, encodeTreeLink, pobRawUrl, pobBytes, decodePob, parsePobXml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.TreeLink = api;
 })(typeof window !== 'undefined' ? window : globalThis);

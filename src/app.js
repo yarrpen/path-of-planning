@@ -142,6 +142,7 @@
     if (saved && saved.passive && saved.atlas) state = Object.assign(state, saved);
   } catch (e) { /* ignore */ }
   const history = [];
+  const future = [];   // redo stack
 
   let result = { nodes: [], edges: [], cost: 0, exact: true, unreachable: [] };
   let allocated = new Set();
@@ -159,6 +160,7 @@
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
     history.push(JSON.stringify(state));
     if (history.length > 100) history.shift();
+    future.length = 0;
   }
 
   // ---------- view ----------
@@ -731,7 +733,6 @@
   const escH = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   function renderOverlayStatus() {
     if (!overlay) return;
-    $('overlayToggle').textContent = overlayStatus.visible ? 'Hide overlay' : 'Show overlay';
     const taken = new Set((overlayStatus.taken || {})[state.kind] || []);
     const done = plannedStepIds.filter(id => taken.has(id)).length;
     $('overlayProgress').textContent = plannedStepIds.length ? `${done}/${plannedStepIds.length} steps done` : '';
@@ -783,8 +784,6 @@
   }
   if (overlay) {
     $('overlaySection').hidden = false;
-    $('overlayToggle').onclick = () => overlay.toggle();
-    $('overlayAlign').onclick = () => overlay.align();
     const sendModes = () => overlay.setModes({ list: $('ovList').checked, tree: $('ovTree').checked, follow: $('ovFollow').checked, correct: $('ovCorrect').checked, exclude: $('ovExclude').checked, autotick: $('ovAutotick').checked });
     $('ovList').onchange = sendModes;
     $('ovTree').onchange = sendModes;
@@ -796,7 +795,6 @@
       const r = await overlay.saveCapture();
       $('saveShotMsg').textContent = r.ok ? `Saved ${r.file}` : r.reason;
     };
-    $('overlaySnap').onclick = () => overlay.snap();
     $('overlayReset').onclick = () => overlay.reset(state.kind);
     const takeStatus = st => {
       overlayStatus = st;
@@ -1155,7 +1153,15 @@
   }
   function undo() {
     if (!history.length) return toast('Nothing to undo');
-    const prev = JSON.parse(history.pop());
+    future.push(JSON.stringify(state));
+    restore(JSON.parse(history.pop()));
+  }
+  function redo() {
+    if (!future.length) return toast('Nothing to redo');
+    history.push(JSON.stringify(state));
+    restore(JSON.parse(future.pop()));
+  }
+  function restore(prev) {
     const kindChanged = prev.kind !== state.kind;
     state = prev;
     save();
@@ -1436,7 +1442,6 @@
   $('clearTargets').onclick = () => { if (!S().targets.length) return; pushHistory(); S().targets = []; S().choices = {}; S().jewels = {}; save(); recompute(); };
   $('clearClusters').onclick = () => { if (!Object.keys(S().jewels || {}).length) return; pushHistory(); S().jewels = {}; save(); recompute(); };
   $('clearAvoid').onclick = () => { if (!S().avoid.length) return; pushHistory(); S().avoid = []; save(); recompute(); };
-  $('undo').onclick = undo;
   $('zoomIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };
   $('zoomOut').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.4); };
   $('zoomFit').onclick = fit;
@@ -1475,8 +1480,21 @@
     try { loadBuild(JSON.parse(await f.text())); } catch (err) { toast('Could not read that file'); }
     e.target.value = '';
   };
+  function treeLink() {
+    const st = S(), data = T().data;
+    const nodes = result.nodes.map(i => data.nodes[i]).filter(n => n.type !== 'start').map(n => n.id);
+    const clusterIds = [];
+    for (const e of clusters.all) {
+      if (!e.live) continue;
+      for (const n of e.nodes) if (e.alloc.has(n.index)) (n.id >= 65536 ? clusterIds : nodes).push(n.id);
+    }
+    const have = new Set(nodes);
+    const choices = Object.fromEntries(Object.entries(st.choices || {}).filter(([id]) => have.has(Number(id))));
+    return TreeLink.encodeTreeLink({ kind: state.kind, classIndex: state.kind === 'passive' ? st.classIndex : 0,
+      nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices });
+  }
   $('copyCode').onclick = async () => {
-    try { await navigator.clipboard.writeText(encode(buildObject())); toast('Build code copied'); }
+    try { await navigator.clipboard.writeText(treeLink()); toast('Tree link copied: opens in Path of Building and on pathofexile.com'); }
     catch (e) { toast('Clipboard not available'); }
   };
   $('pasteCode').onclick = async () => {
@@ -1537,13 +1555,15 @@
   };
   $('pasteCancel').onclick = () => { $('pasteBox').hidden = true; };
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && document.activeElement !== $('search')) { e.preventDefault(); undo(); }
+    const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+    if ((e.ctrlKey || e.metaKey) && !typing && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
+    else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select(); }
   });
   window.addEventListener('resize', resize);
 
   // test hook
-  window.__planner = { screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+  window.__planner = { treeLink: () => treeLink(), screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
 
   resize();
   fit();
