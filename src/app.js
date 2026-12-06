@@ -1,0 +1,1552 @@
+/* PoE Tree Planner: UI, rendering and state. */
+(function () {
+  'use strict';
+
+  const DATA = window.TREE_DATA;
+  const STORAGE_KEY = 'poe-tree-planner-v1';
+  const $ = id => document.getElementById(id);
+
+  const TYPE_RADIUS = { normal: 32, notable: 52, keystone: 78, mastery: 50, jewel: 48, start: 95, gateway: 55, label: 40 };
+  const TYPE_COLOR = {
+    normal: '#7d8492', notable: '#6fa8dc', keystone: '#b58cff', mastery: '#7fc77f',
+    jewel: '#d77a7a', start: '#e0b45c', gateway: '#4fd1e8', label: '#555b66',
+  };
+  const TYPE_NAME = { normal: 'passive', notable: 'notable', keystone: 'keystone', mastery: 'mastery',
+    jewel: 'jewel socket', start: 'start', gateway: 'gateway', label: 'region' };
+
+  // GGG stat text uses [Key|Shown text] and [Shown] markup.
+  const clean = s => s.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]|]+)\]/g, '$1');
+  for (const kind of ['passive', 'atlas']) {
+    for (const n of DATA[kind].nodes) {
+      n.s = n.s.map(clean);
+      if (n.choices) for (const c of n.choices) c.s = c.s.map(clean);
+      if (n.rem) n.rem = n.rem.map(clean);
+    }
+  }
+
+  // Atlas league mechanics: each has a colour for highlighting; its icon is
+  // the in-game region icon.
+  const mechanics = DATA.atlas.mechanics || [];
+  const mechColor = i => `hsl(${Math.round(i * 360 / Math.max(1, mechanics.length) * 7) % 360}, 75%, 60%)`;
+
+  // ---------- in-game sprites (GGG's official tree art) ----------
+  const images = {};
+  // The single-file HTML build embeds the sheets as base64; turn each into a
+  // blob URL once so it isn't copied into every style attribute.
+  const spriteUrls = {};
+  function spriteUrl(file) {
+    if (spriteUrls[file]) return spriteUrls[file];
+    const embedded = window.SPRITE_DATA && window.SPRITE_DATA[file];
+    if (!embedded) return (spriteUrls[file] = 'assets/' + file);
+    const bin = atob(embedded);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return (spriteUrls[file] = URL.createObjectURL(new Blob([bytes], { type: 'image/webp' })));
+  }
+  function sheetImage(file) {
+    if (!images[file]) {
+      const img = new Image();
+      img.onload = () => { img.ready = true; dirty = true; renderMechanics(); };
+      img.src = spriteUrl(file);
+      images[file] = img;
+    }
+    return images[file];
+  }
+  // Which sprites make up a node: [sheet, key] for the icon, then the frame.
+  function nodeParts(data, n, alloc) {
+    const icon = n.ic !== undefined ? data.icons[n.ic] : null;
+    const A = alloc ? 'Active' : 'Inactive';
+    switch (n.type) {
+      case 'normal': return [['normal' + A, icon], ['frame', alloc ? 'PSSkillFrameActive' : 'PSSkillFrame']];
+      case 'notable': return [['notable' + A, icon], ['frame', alloc ? 'NotableFrameAllocated' : 'NotableFrameUnallocated']];
+      case 'keystone': return [['keystone' + A, icon], ['frame', alloc ? 'KeystoneFrameAllocated' : 'KeystoneFrameUnallocated']];
+      case 'jewel': return [['frame', alloc ? 'JewelFrameAllocated' : 'JewelFrameUnallocated']];
+      case 'gateway': return [['wormhole' + A, 'Wormhole'], ['frame', alloc ? 'WormholeFrameAllocated' : 'WormholeFrameUnallocated']];
+      case 'mastery': return alloc && n.ica !== undefined ? [['masteryActiveSelected', data.icons[n.ica]]] : [['masteryInactive', icon]];
+      case 'label': return [['mastery', icon]];
+      default: return [];
+    }
+  }
+  // Draws a node's sprites in world space. Returns false if the art isn't ready.
+  function drawSprites(data, n, alloc) {
+    const S = data.sprites;
+    const parts = nodeParts(data, n, alloc);
+    if (!parts.length) return false;
+    for (const [sheetKey, key] of parts) {
+      const sheet = S.sheets[sheetKey];
+      const c = sheet && key && sheet.coords[key];
+      if (!c) continue;
+      const img = sheetImage(sheet.file);
+      if (!img.ready) return false;
+      const w = c[2] / S.zoom, h = c[3] / S.zoom;
+      ctx.drawImage(img, c[0], c[1], c[2], c[3], n.x - w / 2, n.y - h / 2, w, h);
+    }
+    return true;
+  }
+  // Node radius in tree units, from its in-game frame (or icon) size.
+  function radiusOf(data, n) {
+    if (n._r) return n._r;
+    let r = TYPE_RADIUS[n.type];
+    const parts = nodeParts(data, n, false);
+    const last = parts[parts.length - 1];
+    const sheet = last && data.sprites.sheets[last[0]];
+    const c = sheet && last[1] && sheet.coords[last[1]];
+    if (c) r = c[2] / data.sprites.zoom / 2 * (n.type === 'mastery' || n.type === 'label' ? 0.6 : 0.85);
+    n._r = r;
+    return r;
+  }
+  // CSS for a small copy of a region icon in the side panel.
+  function mechIconStyle(m, size) {
+    const data = DATA.atlas;
+    const label = data.nodes.find(n => n.type === 'label' && n.m === m && n.ic !== undefined);
+    const sheet = data.sprites.sheets.mastery;
+    const c = label && sheet.coords[data.icons[label.ic]];
+    if (!c) return '';
+    const k = size / c[2];
+    const img = sheetImage(sheet.file);
+    return `background-image:url("${img.src}");background-size:${sheet.w * k}px ${sheet.h * k}px;background-position:${-c[0] * k}px ${-c[1] * k}px;`;
+  }
+
+  // ---------- per-tree static info ----------
+  const trees = {};
+  for (const kind of ['passive', 'atlas']) {
+    const data = DATA[kind];
+    const byId = new Map();
+    data.nodes.forEach((n, i) => byId.set(n.id, i));
+    const edgeGeo = data.edges.map(([a, b, gate]) => {
+      const A = data.nodes[a], B = data.nodes[b];
+      if (!gate && A.g === B.g && A.o === B.o && A.o > 0) {
+        const g = data.groups[A.g];
+        const r = data.radii[A.o];
+        let a1 = Math.atan2(A.y - g.y, A.x - g.x);
+        let a2 = Math.atan2(B.y - g.y, B.x - g.x);
+        let d = a2 - a1;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return { a, b, arc: true, cx: g.x, cy: g.y, r, a1, a2: a1 + d };
+      }
+      return { a, b, arc: false, gate: !!gate };
+    });
+    const edgeKeys = new Set(data.edges.map(([a, b]) => Math.min(a, b) * 100000 + Math.max(a, b)));
+    const gatePartner = new Map();
+    for (const [a, b, gate] of data.edges) if (gate) { gatePartner.set(a, b); gatePartner.set(b, a); }
+    trees[kind] = { data, byId, edgeGeo, edgeKeys, gatePartner, searchText: data.nodes.map(n => (n.name + '\n' + n.s.join('\n') +
+      (n.choices ? '\n' + n.choices.map(c => c.s.join(' ')).join('\n') : '')).toLowerCase()) };
+  }
+
+  // ---------- state ----------
+  const defaultTreeState = () => ({ classIndex: 3, targets: [], avoid: [], choices: {}, highlight: [] });
+  let state = { kind: 'passive', passive: defaultTreeState(), atlas: defaultTreeState() };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (saved && saved.passive && saved.atlas) state = Object.assign(state, saved);
+  } catch (e) { /* ignore */ }
+  const history = [];
+
+  let result = { nodes: [], edges: [], cost: 0, exact: true, unreachable: [] };
+  let allocated = new Set();
+  let allocatedEdges = new Set();
+  let searchMatches = [];
+  let searchCursor = -1;
+  let hover = -1;
+
+  const T = () => trees[state.kind];
+  const S = () => state[state.kind];
+  const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
+  const idxOf = id => T().byId.get(id);
+
+  function pushHistory() {
+    if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
+    history.push(JSON.stringify(state));
+    if (history.length > 100) history.shift();
+  }
+
+  // ---------- view ----------
+  const canvas = $('tree');
+  const ctx = canvas.getContext('2d');
+  const view = { scale: 0.05, x: 0, y: 0 };
+  const savedViews = {};
+  let dirty = true;
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(r.width * dpr);
+    canvas.height = Math.round(r.height * dpr);
+    dirty = true;
+  }
+  function fit() {
+    const [x0, y0, x1, y1] = T().data.bounds;
+    const r = canvas.getBoundingClientRect();
+    view.scale = Math.min(r.width / (x1 - x0), r.height / (y1 - y0)) * 0.95;
+    view.x = r.width / 2 - (x0 + x1) / 2 * view.scale;
+    view.y = r.height / 2 - (y0 + y1) / 2 * view.scale;
+    dirty = true;
+  }
+  const toScreen = (x, y) => [x * view.scale + view.x, y * view.scale + view.y];
+  const toWorld = (sx, sy) => [(sx - view.x) / view.scale, (sy - view.y) / view.scale];
+  function centerOn(i, minScale) {
+    const n = T().data.nodes[i];
+    const r = canvas.getBoundingClientRect();
+    if (minScale && view.scale < minScale) view.scale = minScale;
+    view.x = r.width / 2 - n.x * view.scale;
+    view.y = r.height / 2 - n.y * view.scale;
+    dirty = true;
+  }
+  function zoomAt(sx, sy, factor) {
+    const [wx, wy] = toWorld(sx, sy);
+    view.scale = Math.min(1.2, Math.max(0.015, view.scale * factor));
+    view.x = sx - wx * view.scale;
+    view.y = sy - wy * view.scale;
+    dirty = true;
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    const { data, edgeGeo } = T();
+    const dpr = window.devicePixelRatio || 1;
+    const W = canvas.width / dpr, H = canvas.height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0c0e13';
+    ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(view.scale * dpr, 0, 0, view.scale * dpr, view.x * dpr, view.y * dpr);
+
+    const [wx0, wy0] = toWorld(-200, -200);
+    const [wx1, wy1] = toWorld(W + 200, H + 200);
+    const visible = n => n.x > wx0 && n.x < wx1 && n.y > wy0 && n.y < wy1;
+    const px = 1 / view.scale; // one screen pixel in world units
+
+    // edges
+    const drawEdges = (alloc) => {
+      ctx.beginPath();
+      for (const e of edgeGeo) {
+        const isAlloc = allocatedEdges.has(e.a * 100000 + e.b);
+        if (isAlloc !== alloc || e.gate) continue;
+        const A = data.nodes[e.a], B = data.nodes[e.b];
+        if (A.type === 'mastery' || B.type === 'mastery') continue; // masteries have no drawn connections in game
+        if (!visible(A) && !visible(B)) continue;
+        if (e.arc) {
+          ctx.moveTo(A.x, A.y);
+          ctx.arc(e.cx, e.cy, e.r, e.a1, e.a2, e.a2 < e.a1);
+        } else {
+          ctx.moveTo(A.x, A.y);
+          ctx.lineTo(B.x, B.y);
+        }
+      }
+      ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#323844';
+    ctx.lineWidth = Math.max(10, 1.5 * px);
+    drawEdges(false);
+    ctx.strokeStyle = '#e0b45c';
+    ctx.lineWidth = Math.max(18, 3 * px);
+    drawEdges(true);
+    // gateway links
+    ctx.setLineDash([60, 60]);
+    for (const e of edgeGeo) {
+      if (!e.gate) continue;
+      const A = data.nodes[e.a], B = data.nodes[e.b];
+      const isAlloc = allocatedEdges.has(e.a * 100000 + e.b);
+      ctx.strokeStyle = isAlloc ? '#e0b45c' : 'rgba(79,209,232,.35)';
+      ctx.lineWidth = Math.max(10, 1.5 * px);
+      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // nodes
+    const st = S();
+    const targets = new Set(st.targets.map(idxOf));
+    const avoid = new Set(st.avoid.map(idxOf));
+    const matches = new Set(searchMatches);
+    const root = rootIndex();
+    const hl = new Set(state.kind === 'atlas' ? (st.highlight || []) : []);
+    // glow behind nodes of highlighted mechanics
+    if (hl.size) {
+      for (let i = 0; i < data.nodes.length; i++) {
+        const n = data.nodes[i];
+        if (n.m === undefined || !hl.has(n.m) || !visible(n)) continue;
+        const r = Math.max(radiusOf(data, n), 2.5 * px) + Math.max(45, 7 * px);
+        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = mechColor(n.m).replace('hsl', 'hsla').replace(')', ', 0.35)');
+        ctx.fill();
+      }
+    }
+    for (let i = 0; i < data.nodes.length; i++) {
+      const n = data.nodes[i];
+      if (!visible(n)) continue;
+      const dim = hl.size && n.type !== 'start' && !hl.has(n.m) && !allocated.has(i);
+      ctx.globalAlpha = dim ? 0.25 : 1;
+      const r = Math.max(radiusOf(data, n), (n.type === 'normal' ? 1.5 : 2.5) * px);
+      const isAlloc = allocated.has(i) || i === root;
+      // in-game art once a node is big enough on screen to read it
+      if (r * view.scale >= 3.5 && drawSprites(data, n, isAlloc)) {
+        decorate(i, n, r);
+        continue;
+      }
+      ctx.beginPath();
+      if (n.type === 'mastery' || n.type === 'label') {
+        ctx.moveTo(n.x, n.y - r); ctx.lineTo(n.x + r, n.y); ctx.lineTo(n.x, n.y + r); ctx.lineTo(n.x - r, n.y); ctx.closePath();
+      } else if (n.type === 'jewel') {
+        ctx.rect(n.x - r * 0.8, n.y - r * 0.8, r * 1.6, r * 1.6);
+      } else {
+        ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      }
+      ctx.fillStyle = isAlloc ? '#e0b45c' : (n.type === 'start' && n.cls !== undefined ? '#3a3324' : '#1d2129');
+      ctx.fill();
+      ctx.lineWidth = Math.max(n.type === 'normal' ? 6 : 10, 1 * px);
+      ctx.strokeStyle = isAlloc ? '#fff3cf' : TYPE_COLOR[n.type];
+      if (n.type === 'label') ctx.strokeStyle = '#3a3f4a';
+      ctx.stroke();
+      decorate(i, n, r);
+    }
+    function decorate(i, n, r) {
+      if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
+      if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), '#ff2d2d', Math.max(16, 3 * px)); }
+      if (i === hover) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
+      if (avoid.has(i)) {
+        ctx.strokeStyle = '#e5534b'; ctx.lineWidth = Math.max(14, 2.5 * px);
+        const d = r * 0.9;
+        ctx.beginPath(); ctx.moveTo(n.x - d, n.y - d); ctx.lineTo(n.x + d, n.y + d);
+        ctx.moveTo(n.x + d, n.y - d); ctx.lineTo(n.x - d, n.y + d); ctx.stroke();
+      }
+    }
+
+    ctx.globalAlpha = 1;
+
+    // previewing a cheaper alternative: red = dropped from the import, green = new
+    if (altOffer && altOffer.preview && altOffer.kind === state.kind) {
+      for (const i of altOffer.origNodes) if (!allocated.has(i)) { const n = data.nodes[i]; ring(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px) + Math.max(14, 2.5 * px), '#e5534b', Math.max(14, 2.5 * px)); }
+      for (const i of allocated) if (!altOffer.origNodes.has(i) && i !== root) { const n = data.nodes[i]; ring(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px) + Math.max(14, 2.5 * px), '#6fd46f', Math.max(14, 2.5 * px)); }
+    }
+    // cluster jewel expansions
+    drawClusters(px);
+    ctx.globalAlpha = 1;
+
+    // labels (screen space)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let i = 0; i < data.nodes.length; i++) {
+      const n = data.nodes[i];
+      if (!visible(n) || !n.name) continue;
+      let show = false, font = '11px Segoe UI, sans-serif', color = '#c9ccd3';
+      if (n.type === 'start') { show = true; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
+      else if (n.type === 'label') { show = view.scale > 0.11; color = '#6b717d'; font = 'bold 12px Segoe UI, sans-serif'; }
+      else if (n.type === 'keystone') { show = view.scale > 0.09; font = 'bold 11px Segoe UI, sans-serif'; color = '#cdb6ff'; }
+      else if (n.type === 'notable' || n.type === 'gateway') show = view.scale > 0.16;
+      else if (n.type === 'mastery' || n.type === 'jewel') show = view.scale > 0.3;
+      if (!show) continue;
+      const [sx, sy] = toScreen(n.x, n.y);
+      const r = Math.max(radiusOf(data, n) * view.scale * (n.type === 'label' ? 1.4 : 1.15), 3);
+      ctx.font = font;
+      ctx.fillStyle = 'rgba(12,14,19,.75)';
+      const label = n.type === 'start' && n.cls !== undefined ? T().data.classes[n.cls] : n.name;
+      const w = ctx.measureText(label).width;
+      ctx.fillRect(sx - w / 2 - 3, sy + r + 3, w + 6, 15);
+      ctx.fillStyle = color;
+      ctx.fillText(label, sx, sy + r + 4);
+    }
+  }
+  // ---------- cluster jewels ----------
+  // S().jewels says what sits in each cluster-capable socket; the expansion
+  // (nodes on the ring) is rebuilt from it whenever it changes.
+  const NO_CLUSTERS = { list: [], all: [], byId: new Map() };
+  let clusters = NO_CLUSTERS;
+  let hoverC = null;   // hovered cluster node id
+  function refreshClusters() {
+    clusters = state.kind === 'passive' && T().data.cluster
+      ? ClusterLib.allocate(ClusterLib.expandAll(T().data, S().jewels || {})) : NO_CLUSTERS;
+    // an expansion is live when its socket is allocated
+    const mark = (e, live) => {
+      e.live = live;
+      for (const c of e.children) mark(c, live && e.alloc.has(c.parentNode.index));
+    };
+    for (const e of clusters.list) mark(e, allocated.has(idxOf(e.socketId)));
+  }
+  const clusterCost = () => clusters.list.reduce((a, e) => a + (e.live ? e.cost : 0), 0);
+  const jewelSummary = j => !j ? 'Nothing chosen yet' : j.kind === 'regular' ? 'Regular jewel'
+    : `${j.label ? j.label + ': ' : ''}${j.kind[0].toUpperCase() + j.kind.slice(1)} cluster, ${j.passives} passives` +
+      ` (${j.notables} notable${j.notables === 1 ? '' : 's'}, ${j.sockets} socket${j.sockets === 1 ? '' : 's'}, ${Math.max(0, j.passives - j.notables - j.sockets)} small)`;
+  function clusterNodeRadius(n) { return n.type === 'notable' ? 44 : n.type === 'jewel' ? 36 : 26; }
+
+  function drawClusters(px) {
+    if (!clusters.all.length) return;
+    const { data } = T();
+    const lineFor = (on, live) => {
+      ctx.strokeStyle = on ? '#e0b45c' : live ? '#323844' : 'rgba(50,56,68,.5)';
+      ctx.lineWidth = on ? Math.max(18, 3 * px) : Math.max(10, 1.5 * px);
+    };
+    for (const e of clusters.all) {
+      const on = e.live;
+      // link from the socket to the entrance
+      const sock = e.parentNode || data.nodes[idxOf(e.socketId)];
+      const first = e.nodes[0];
+      if (sock && first) {
+        lineFor(on && e.alloc.has(first.index), on);
+        ctx.beginPath(); ctx.moveTo(sock.x, sock.y); ctx.lineTo(first.x, first.y); ctx.stroke();
+      }
+      for (const [a, b] of ClusterLib.edgesOf(e)) {
+        const g = ClusterLib.arcOf(e, a, b);
+        lineFor(on && e.alloc.has(a.index) && e.alloc.has(b.index), on);
+        ctx.beginPath(); ctx.arc(g.cx, g.cy, g.r, g.a1, g.a2, g.a2 < g.a1); ctx.stroke();
+      }
+    }
+    for (const e of clusters.all) {
+      const targets = new Set(e.jewel.targets || []);
+      for (const n of e.nodes) {
+        const r = Math.max(clusterNodeRadius(n), 2.5 * px);
+        const isAlloc = e.live && e.alloc.has(n.index);
+        ctx.globalAlpha = e.live ? 1 : 0.55;
+        ctx.beginPath();
+        if (n.type === 'jewel') ctx.rect(n.x - r * 0.8, n.y - r * 0.8, r * 1.6, r * 1.6);
+        else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = isAlloc ? '#e0b45c' : '#1d2129';
+        ctx.fill();
+        ctx.lineWidth = Math.max(n.type === 'normal' ? 6 : 10, 1 * px);
+        ctx.strokeStyle = isAlloc ? '#fff3cf' : TYPE_COLOR[n.type] || '#8b919d';
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        if (targets.has(n.index)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
+        if (n.id === hoverC) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
+      }
+    }
+  }
+  function clusterAt(sx, sy) {
+    if (!clusters.all.length) return null;
+    const [wx, wy] = toWorld(sx, sy);
+    let best = null, bestD = Infinity;
+    for (const e of clusters.all) for (const n of e.nodes) {
+      const r = Math.max(clusterNodeRadius(n), 6 / view.scale) * 1.15;
+      const d = (n.x - wx) ** 2 + (n.y - wy) ** 2;
+      if (d < r * r && d < bestD) { bestD = d; best = { e, n }; }
+    }
+    return best;
+  }
+  // Removes a socket's jewel and every jewel nested inside it.
+  function dropJewel(socketId) {
+    const jw = S().jewels;
+    if (!jw || !jw[socketId]) return;
+    const e = clusters.all.find(x => x.socketId === socketId);
+    const kids = e ? e.nodes.filter(n => n.socketId !== undefined).map(n => n.socketId) : [];
+    delete jw[socketId];
+    for (const k of kids) dropJewel(k);
+  }
+  function toggleClusterNode(hit) {
+    const { e, n } = hit;
+    pushHistory();
+    const j = S().jewels[e.socketId];
+    const t = j.targets || (j.targets = []);
+    const at = t.indexOf(n.index);
+    if (at >= 0) {
+      t.splice(at, 1);
+      if (n.socketId !== undefined) dropJewel(n.socketId);
+      save(); recompute();
+    } else {
+      t.push(n.index);
+      save(); recompute();
+      if (n.type === 'jewel' && n.socketId !== undefined) openJewelDialog(n.socketId, true);
+    }
+  }
+  function clusterTooltip(hit, sx, sy) {
+    const tip = $('tooltip');
+    const { e, n } = hit;
+    const esc = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    let html = `<div class="tname">${esc(n.name)}</div><div class="ttype">${esc(jewelSummary(e.jewel))}</div>`;
+    if (n.type === 'notable' && e.jewel.notableNames) html += `<div class="trem">One of: ${esc(e.jewel.notableNames.join(', '))}</div>`;
+    if (n.type === 'jewel') html += `<div class="trem">${esc(jewelSummary((S().jewels || {})[n.socketId]))}</div>`;
+    const isT = (e.jewel.targets || []).includes(n.index);
+    html += `<div class="tstate">${isT ? 'Target (click to remove)' : e.live && e.alloc.has(n.index) ? 'On path (click to target)' : 'Click to target'}</div>`;
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const rr = canvas.getBoundingClientRect();
+    tip.style.left = Math.min(sx + 18, rr.width - tip.offsetWidth - 8) + 'px';
+    tip.style.top = (sy + 18 + tip.offsetHeight > rr.height ? sy - tip.offsetHeight - 12 : sy + 18) + 'px';
+  }
+
+  // "What goes in this socket?" dialog
+  let jewelDialogSocket = null;
+  function openJewelDialog(socketId, fresh) {
+    const data = T().data;
+    const kinds = ClusterLib.allowedKinds(data, socketId);
+    const cur = (S().jewels || {})[socketId];
+    jewelDialogSocket = socketId;
+    const sock = data.cluster.sockets[socketId];
+    $('jwTitle').textContent = `What goes in this ${['small', 'medium', 'large'][sock.size]} jewel socket?`;
+    const box = $('jwKinds');
+    box.innerHTML = '';
+    for (const k of kinds) {
+      const lab = document.createElement('label');
+      lab.innerHTML = `<input type="radio" name="jwKind" value="${k}"> ${k === 'regular' ? 'A regular jewel (no expansion)' : k[0].toUpperCase() + k.slice(1) + ' cluster jewel'}`;
+      box.appendChild(lab);
+    }
+    const pick = cur && kinds.includes(cur.kind) ? cur.kind : kinds[kinds.length - 1];
+    box.querySelector(`input[value="${pick}"]`).checked = true;
+    const fill = (k, from) => {
+      if (k === 'regular') { $('jwNums').hidden = true; return; }
+      $('jwNums').hidden = false;
+      const L = ClusterLib.limits(data, k), D = ClusterLib.DEFAULTS[k];
+      const src = from && from.kind === k ? from : D;
+      Object.assign($('jwPassives'), { min: L.min, max: L.max, value: src.passives });
+      Object.assign($('jwSockets'), { min: 0, max: L.maxSockets, value: src.sockets });
+      Object.assign($('jwNotables'), { min: 0, max: L.maxNotables, value: src.notables });
+      $('jwPassRange').textContent = `(${L.min}-${L.max})`;
+      updateSmall();
+    };
+    const updateSmall = () => {
+      const p = +$('jwPassives').value, n = +$('jwNotables').value, k = +$('jwSockets').value;
+      const small = p - n - k;
+      $('jwSmall').textContent = small >= 0 ? `${small} small passive${small === 1 ? '' : 's'}` : 'Too many notables and sockets for that many passives';
+      $('jwSave').disabled = small < 0;
+    };
+    box.onchange = () => fill(box.querySelector('input:checked').value, null);
+    for (const id of ['jwPassives', 'jwNotables', 'jwSockets']) $(id).oninput = updateSmall;
+    fill(pick, cur);
+    $('jwRemove').hidden = !cur;
+    $('jwDialog').dataset.fresh = fresh ? '1' : '';
+    $('jwDialog').hidden = false;
+  }
+  function closeJewelDialog() { $('jwDialog').hidden = true; jewelDialogSocket = null; }
+  $('jwCancel').onclick = closeJewelDialog;
+  $('jwRemove').onclick = () => {
+    if (jewelDialogSocket === null) return;
+    pushHistory(); dropJewel(jewelDialogSocket); save(); closeJewelDialog(); recompute();
+  };
+  $('jwSave').onclick = () => {
+    const socketId = jewelDialogSocket;
+    if (socketId === null) return;
+    const data = T().data;
+    const kind = $('jwKinds').querySelector('input:checked').value;
+    const st = S();
+    st.jewels = st.jewels || {};
+    const prev = st.jewels[socketId];
+    pushHistory();
+    if (kind === 'regular') { dropJewel(socketId); st.jewels[socketId] = { kind: 'regular' }; }
+    else {
+      const next = ClusterLib.normalise(data, { kind, passives: +$('jwPassives').value, notables: +$('jwNotables').value, sockets: +$('jwSockets').value });
+      const same = prev && prev.kind === next.kind && prev.passives === next.passives && prev.notables === next.notables && prev.sockets === next.sockets;
+      if (same) next.targets = prev.targets || [];
+      else {
+        // new layout: nested jewels no longer fit, start with the notables as targets
+        dropJewel(socketId);
+        const lay = ClusterLib.expandAll(data, Object.assign({}, st.jewels, { [socketId]: next }));
+        const mine = lay.all.find(x => x.socketId === socketId);
+        next.targets = mine ? mine.nodes.filter(n => n.type === 'notable').map(n => n.index) : [];
+        if (!next.targets.length && mine && mine.nodes.length) next.targets = [mine.nodes[mine.nodes.length - 1].index];
+      }
+      if (prev && prev.label && same) next.label = prev.label;
+      st.jewels[socketId] = next;
+    }
+    // the socket itself has to be on the path
+    const sock = data.cluster.sockets[socketId];
+    if (sock.parent === undefined && !st.targets.includes(socketId)) st.targets.push(socketId);
+    save(); closeJewelDialog(); recompute();
+  };
+  function ring(x, y, r, color, w) {
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+  }
+  function frame() {
+    if (dirty) { dirty = false; draw(); }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- solving ----------
+  function rootIndex() {
+    return TreeGraph.startIndexFor(T().data, S().classIndex);
+  }
+
+  let worker = null;
+  let solveId = 0;
+  try {
+    // The single-file HTML build embeds the worker source instead of loading worker.js.
+    worker = window.WORKER_SOURCE
+      ? new Worker(URL.createObjectURL(new Blob([window.WORKER_SOURCE], { type: 'text/javascript' })))
+      : new Worker('worker.js');
+    worker.postMessage({ type: 'data', kind: 'passive', data: DATA.passive });
+    worker.postMessage({ type: 'data', kind: 'atlas', data: DATA.atlas });
+    worker.onmessage = e => {
+      if (e.data.id === solveId) applyResult(e.data.res);
+      else if (altSolve && e.data.id === altSolve.id) altSolve.done(e.data.res);
+    };
+    worker.onerror = () => { worker = null; recompute(); };
+  } catch (e) { worker = null; }
+
+  function recompute() {
+    const st = S();
+    const root = rootIndex();
+    refreshClusters();
+    // a socket whose cluster jewel has targets must be on the path
+    // st.fixed: an imported tree kept as it was (every node required)
+    const targets = [...new Set([...st.targets, ...(st.fixed || []), ...clusters.list.filter(e => e.need).map(e => e.socketId)])]
+      .map(idxOf).filter(i => i !== undefined);
+    const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
+    solveId++;
+    $('solverStatus').textContent = 'Finding the cheapest path...';
+    if (worker) {
+      worker.postMessage({ type: 'solve', id: solveId, kind: state.kind, root, targets, avoid });
+    } else {
+      const t0 = performance.now();
+      const graph = TreeGraph.buildGraph(T().data, { root, avoid });
+      const res = SteinerSolver.solve(graph, root, targets);
+      res.ms = Math.round(performance.now() - t0);
+      applyResult(res);
+    }
+  }
+
+  function applyResult(res) {
+    result = res;
+    allocated = new Set(res.nodes);
+    refreshClusters();
+    const key = (a, b) => Math.min(a, b) * 100000 + Math.max(a, b);
+    allocatedEdges = new Set();
+    for (const [a, b] of res.edges) {
+      const k = key(a, b);
+      if (T().edgeKeys.has(k)) { allocatedEdges.add(k); continue; }
+      // a gateway hop: light up the gateway link and the partner's edge
+      for (const [g, v] of [[a, b], [b, a]]) {
+        const partner = T().gatePartner.get(g);
+        if (partner !== undefined && T().edgeKeys.has(key(partner, v))) {
+          allocatedEdges.add(key(g, partner));
+          allocatedEdges.add(key(partner, v));
+        }
+      }
+    }
+    renderPanel();
+    dirty = true;
+    sendOverlayPlan();
+    if (pendingImport) {
+      const p = pendingImport;
+      pendingImport = null;
+      const from = p.pob ? `the Path of Building build${p.pob.title ? ' "' + p.pob.title + '"' : ''}` : 'the link';
+      const skippedWhat = p.pob ? 'ascendancy nodes' : 'unknown nodes';
+      const orig = res.cost + clusterCost();
+      toast(`Imported ${from} as it is: ${orig} points` +
+        (p.clusters ? ` (${clusterCost()} in ${p.clusters} cluster jewel${p.clusters > 1 ? 's' : ''})` : '') +
+        (p.skipped > 0 ? `. ${p.skipped} ${skippedWhat} skipped.` : '.') +
+        (p.pob && p.pob.specCount > 1 ? ` Used its active tree (${p.pob.specCount} in the build).` : '') +
+        ' Checking for a cheaper way to link it…', 6000);
+      findAlternative(orig, p.altJewels);
+    }
+  }
+
+  // ---------- after an import: is there a cheaper way to link it? ----------
+  // Solves the same build with only its notables, keystones, jewel sockets,
+  // masteries, dead ends and all its cluster jewel nodes as targets (the import itself stays as it is), and
+  // offers the result if it needs fewer points.
+  let altSolve = null;
+  let altOffer = null;   // { saved, original: {...state of the tree}, alternative: {...} }
+  function findAlternative(origCost, altJewels) {
+    const st = S();
+    const kind = state.kind;
+    const root = rootIndex();
+    const data = T().data;
+    const jewels = altJewels || st.jewels || {};
+    const exp = kind === 'passive' && data.cluster ? ClusterLib.allocate(ClusterLib.expandAll(data, jewels)) : NO_CLUSTERS;
+    const ids = [...new Set([...st.targets, ...exp.list.filter(e => e.need).map(e => e.socketId)])];
+    const targets = ids.map(idxOf).filter(i => i !== undefined);
+    const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
+    const done = res => {
+      altSolve = null;
+      if (state.kind !== kind || !S().fixed) return;   // the user moved on
+      const altCost = res.cost + exp.list.reduce((a, e) => a + e.cost, 0);
+      const saved = origCost - altCost;
+      if (saved <= 0) { toast(`The imported tree is already as cheap as it gets (${origCost} points).`, 5000); return; }
+      altOffer = { saved, origCost, altCost, kind, original: JSON.stringify(S()), origNodes: new Set(result.nodes),
+        alternative: JSON.stringify(Object.assign({}, S(), { fixed: undefined, jewels })) };
+      showAltBanner('offer');
+    };
+    const id = 'alt-' + (++solveId);
+    solveId++;   // keep the main solve ids distinct
+    altSolve = { id, done };
+    if (worker) worker.postMessage({ type: 'solve', id, kind, root, targets, avoid });
+    else {
+      const graph = TreeGraph.buildGraph(data, { root, avoid });
+      setTimeout(() => done(SteinerSolver.solve(graph, root, targets)), 0);
+    }
+  }
+  function showAltBanner(mode) {
+    const b = $('altBanner');
+    if (!altOffer || mode === 'hide') { b.hidden = true; return; }
+    const o = altOffer;
+    if (mode === 'offer') {
+      $('altText').textContent = `The notables, keystones and jewel sockets in this tree can be linked with ${o.saved} fewer passive point${o.saved === 1 ? '' : 's'} (${o.altCost} instead of ${o.origCost}). Would you like to see the alternative?`;
+      $('altShow').hidden = false; $('altKeep').hidden = false; $('altAccept').hidden = true; $('altBack').hidden = true;
+    } else {
+      $('altText').textContent = `Showing the alternative: ${o.altCost} points, ${o.saved} fewer than the import. Red rings are nodes it drops, green rings are nodes it adds. Keep it, or go back to the tree as imported?`;
+      $('altShow').hidden = true; $('altKeep').hidden = true; $('altAccept').hidden = false; $('altBack').hidden = false;
+    }
+    b.hidden = false;
+  }
+  function useTree(o, json) {
+    state[o.kind] = JSON.parse(json);
+    if (state.kind !== o.kind) { state.kind = o.kind; fit(); }
+    save(); recompute();
+  }
+  $('altShow').onclick = () => { if (altOffer) { altOffer.preview = true; useTree(altOffer, altOffer.alternative); showAltBanner('preview'); } };
+  $('altBack').onclick = () => { if (altOffer) { altOffer.preview = false; useTree(altOffer, altOffer.original); showAltBanner('offer'); } };
+  $('altAccept').onclick = () => {
+    const o = altOffer; if (!o) return;
+    altOffer = null; showAltBanner('hide');
+    history.push(o.original ? JSON.stringify(Object.assign({}, state, { [o.kind]: JSON.parse(o.original) })) : JSON.stringify(state));
+    useTree(o, o.alternative); toast(`Using the cheaper tree: ${o.saved} points saved`);
+  };
+  $('altKeep').onclick = () => { const o = altOffer; if (!o) return; altOffer = null; showAltBanner('hide'); useTree(o, o.original); toast('Keeping the tree as imported'); };
+
+  // ---------- in-game overlay (desktop app only) ----------
+  const overlay = window.overlayApi || null;
+  let overlayStatus = { visible: false, taken: { passive: [], atlas: [] } };
+  function sendOverlayPlan() {
+    if (!overlay) return;
+    const data = T().data;
+    const st = S();
+    const steps = PlanSteps.buildSteps(data, result, rootIndex(), st.targets, st.choices);
+    // cluster jewel nodes: their steps follow the step that reaches the socket
+    const extra = [], clusterEdges = [];
+    for (const e of clusters.list) {
+      if (!e.live || !e.need) continue;
+      const at = steps.findIndex(s => s.nodes.includes(e.socketId));
+      steps.splice(at < 0 ? steps.length : at + 1, 0, ...ClusterLib.stepsOf(e, e.socketId));
+    }
+    for (const e of clusters.all) {
+      if (!e.live || !e.need) continue;
+      for (const n of e.nodes) if (e.alloc.has(n.index)) extra.push({ id: n.id, x: n.x, y: n.y, type: n.type, name: n.name });
+      const sock = e.parentNode ? e.parentNode.id : e.socketId;
+      if (e.alloc.has(e.nodes[0].index)) clusterEdges.push({ a: sock, b: e.nodes[0].id });
+      for (const [a, b] of ClusterLib.edgesOf(e)) {
+        if (e.alloc.has(a.index) && e.alloc.has(b.index)) clusterEdges.push({ a: a.id, b: b.id, arc: ClusterLib.arcOf(e, a, b) });
+      }
+    }
+    overlay.sendPlan({
+      kind: state.kind, total: result.cost + clusterCost(), steps, extra, clusterEdges,
+      root: data.nodes[rootIndex()].id,
+      edges: result.edges.map(([a, b]) => [data.nodes[a].id, data.nodes[b].id]),
+      className: state.kind === 'passive' ? data.classes[st.classIndex] : '',
+    });
+    plannedStepIds = steps.map(x => x.id);
+    renderOverlayStatus();
+  }
+  let plannedStepIds = [];
+  const keyLabel = k => (k ? k.replace('CommandOrControl', 'Ctrl') : 'unbound');
+  const escH = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function renderOverlayStatus() {
+    if (!overlay) return;
+    $('overlayToggle').textContent = overlayStatus.visible ? 'Hide overlay' : 'Show overlay';
+    const taken = new Set((overlayStatus.taken || {})[state.kind] || []);
+    const done = plannedStepIds.filter(id => taken.has(id)).length;
+    $('overlayProgress').textContent = plannedStepIds.length ? `${done}/${plannedStepIds.length} steps done` : '';
+  }
+  // Online version: the Windows app is stored with the page as ~30 MB
+  // assets (listed in win/manifest.json); they're joined into one zip here.
+  if (!overlay && window.DOWNLOAD_URL) {
+    // hosted site: a plain link to the latest release
+    $('winSection').hidden = false;
+    $('winDownload').onclick = () => { location.href = window.DOWNLOAD_URL; };
+    $('winStatus').textContent = 'Latest Windows build (zip, about 140 MB).';
+  } else if (!overlay) {
+    fetch('win/manifest.json').then(r => r.ok ? r.json() : null).then(m => {
+      if (!m || !m.parts) return;
+      $('winSection').hidden = false;
+      $('winStatus').textContent = `${m.name} · ${Math.round(m.size / 1048576)} MB`;
+      $('winDownload').onclick = async () => {
+        const btn = $('winDownload');
+        btn.disabled = true;
+        try {
+          const blobs = [];
+          let got = 0;
+          for (let k = 0; k < m.parts.length; k++) {
+            $('winStatus').textContent = `Downloading part ${k + 1} of ${m.parts.length} (${Math.round(got / m.size * 100)}%)…`;
+            const r = await fetch(m.parts[k]);
+            if (!r.ok) throw new Error('part ' + (k + 1) + ' answered ' + r.status);
+            // each part is stored inside a one-file zip (no compression):
+            // skip its 30-byte header, file name and extra field
+            const buf = await r.arrayBuffer();
+            const dv = new DataView(buf);
+            if (dv.getUint32(0, true) !== 0x04034b50) throw new Error('part ' + (k + 1) + ' is not a zip');
+            const size = dv.getUint32(18, true), start = 30 + dv.getUint16(26, true) + dv.getUint16(28, true);
+            const b = new Blob([buf.slice(start, start + size)]);
+            got += b.size; blobs.push(b);
+          }
+          const zip = new Blob(blobs, { type: 'application/zip' });
+          if (zip.size !== m.size) throw new Error('size mismatch');
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(zip); a.download = m.name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          $('winStatus').textContent = `Saved ${m.name}. Unzip it and run "PoE Tree Planner.exe".`;
+        } catch (e) {
+          $('winStatus').textContent = `Download failed (${e.message}). Try again in a moment.`;
+        }
+        btn.disabled = false;
+      };
+    }).catch(() => {});
+  }
+  if (overlay) {
+    $('overlaySection').hidden = false;
+    $('overlayToggle').onclick = () => overlay.toggle();
+    $('overlayAlign').onclick = () => overlay.align();
+    const sendModes = () => overlay.setModes({ list: $('ovList').checked, tree: $('ovTree').checked, follow: $('ovFollow').checked, correct: $('ovCorrect').checked, exclude: $('ovExclude').checked, autotick: $('ovAutotick').checked });
+    $('ovList').onchange = sendModes;
+    $('ovTree').onchange = sendModes;
+    $('ovFollow').onchange = sendModes;
+    $('ovCorrect').onchange = sendModes;
+    $('ovExclude').onchange = sendModes;
+    $('ovAutotick').onchange = sendModes;
+    $('overlaySaveShot').onclick = async () => {
+      const r = await overlay.saveCapture();
+      $('saveShotMsg').textContent = r.ok ? `Saved ${r.file}` : r.reason;
+    };
+    $('overlaySnap').onclick = () => overlay.snap();
+    $('overlayReset').onclick = () => overlay.reset(state.kind);
+    const takeStatus = st => {
+      overlayStatus = st;
+      if (st.modes) { $('ovList').checked = !!st.modes.list; $('ovTree').checked = !!st.modes.tree; $('ovFollow').checked = st.modes.follow !== false; $('ovCorrect').checked = st.modes.correct !== false; $('ovExclude').checked = st.modes.exclude !== false; $('ovAutotick').checked = st.modes.autotick !== false; }
+      $('ovExcludeRow').hidden = !st.excludeSupported;
+      $('hookWarn').hidden = st.hookOk !== false;
+      $('hookWarn').textContent = st.hookOk === false ? `Mouse following is unavailable on this PC; use ${keyLabel((st.hotkeys || {}).snap)} after panning.` : '';
+      renderHotkeyLegend();
+      renderOverlayStatus();
+      const zi = (st.zoomInfo || {})[state.kind];
+      $('zoomInfo').textContent = zi && zi.n
+        ? `Zoom step (${state.kind}): ×${zi.ratio.toFixed(3)} per scroll step, ` + (zi.manual ? 'calibrated by hand (snapping off: mouse maths only)' : `measured ${zi.n} time${zi.n > 1 ? 's' : ''}`) + (zi.far ? '; zoomed-out view saved.' : '.')
+        : `Zoom step (${state.kind}) not calibrated: snapping is used. Calibrate zoom (${keyLabel((st.hotkeys || {}).calibrate)}) switches to mouse maths only.`;
+    };
+    $('overlayCalibrate').onclick = () => overlay.calibrate();
+    $('overlayForget').onclick = () => overlay.forgetCalibration();
+    // ---------- hotkeys: legend and settings ----------
+    function renderHotkeyLegend() {
+      const st = overlayStatus, info = st.hotkeyInfo || [], failed = new Set(st.hotkeyFailed || []);
+      $('hotkeyLegend').innerHTML = info.map(([k, label]) =>
+        `<li class="${failed.has(k) ? 'bad' : ''}" title="${failed.has(k) ? 'Another program already uses these keys' : ''}"><span>${escH(label)}</span><b>${escH(keyLabel((st.hotkeys || {})[k]))}${failed.has(k) ? ' (taken)' : ''}</b></li>`).join('');
+    }
+    let draft = null, recording = null;
+    function codeToKey(code, key) {
+      if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+      if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+      if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+      if (/^Numpad[0-9]$/.test(code)) return 'num' + code.slice(6);
+      const map = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Space: 'Space', Tab: 'Tab',
+        Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert', Delete: 'Delete',
+        Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';',
+        Quote: "'", Comma: ',', Period: '.', Slash: '/', NumpadAdd: 'numadd', NumpadSubtract: 'numsub',
+        NumpadMultiply: 'nummult', NumpadDivide: 'numdiv', NumpadDecimal: 'numdec', Pause: 'Pause', ScrollLock: 'Scrolllock' };
+      return map[code] || null;
+    }
+    function renderHotkeyTable() {
+      const info = overlayStatus.hotkeyInfo || [];
+      const counts = {};
+      for (const [k] of info) if (draft[k]) counts[draft[k]] = (counts[draft[k]] || 0) + 1;
+      const failed = new Set(overlayStatus.hotkeyFailed || []);
+      $('hkTable').innerHTML = info.map(([k, label]) => {
+        const clash = draft[k] && counts[draft[k]] > 1;
+        const taken = !clash && failed.has(k) && draft[k] === (overlayStatus.hotkeys || {})[k];
+        return `<tr class="${clash ? 'conflict' : ''}"><td>${escH(label)}${clash ? '<span class="note">Same keys as another action</span>' : ''}` +
+          `${taken ? '<span class="note">Another program already uses these keys</span>' : ''}</td>` +
+          `<td><button class="key${recording === k ? ' recording' : ''}" data-k="${k}">${recording === k ? 'Press keys…' : escH(keyLabel(draft[k]))}</button></td></tr>`;
+      }).join('');
+      for (const b of $('hkTable').querySelectorAll('button.key')) b.onclick = () => { recording = b.dataset.k; overlay.pauseHotkeys(true); $('hkMsg').textContent = ''; renderHotkeyTable(); };
+      const clashes = Object.values(counts).some(n => n > 1);
+      $('hkSave').disabled = clashes;
+      if (clashes) { $('hkMsg').className = 'small err'; $('hkMsg').textContent = 'Two actions use the same keys. Change one of them to save.'; }
+    }
+    function stopRecording() { if (recording) { recording = null; overlay.pauseHotkeys(false); } }
+    function closeHotkeys() { stopRecording(); $('hkDialog').hidden = true; draft = null; }
+    window.addEventListener('keydown', e => {
+      if (!draft || !recording) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') { stopRecording(); renderHotkeyTable(); return; }
+      if (e.key === 'Backspace') { draft[recording] = ''; stopRecording(); renderHotkeyTable(); return; }
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;   // wait for the main key
+      const key = codeToKey(e.code, e.key);
+      if (!key) { $('hkMsg').className = 'small err'; $('hkMsg').textContent = `That key can't be used as a hotkey.`; return; }
+      const mods = [e.ctrlKey && 'CommandOrControl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+      if (!mods.length && !/^F\d+$/.test(key)) { $('hkMsg').className = 'small err'; $('hkMsg').textContent = 'Add Ctrl, Alt or Shift (or use an F key), so the game still gets that key.'; return; }
+      draft[recording] = [...mods, key].join('+');
+      $('hkMsg').textContent = '';
+      stopRecording();
+      renderHotkeyTable();
+    }, true);
+    $('hotkeySettings').onclick = () => { draft = { ...(overlayStatus.hotkeys || {}) }; $('hkMsg').textContent = ''; $('hkDialog').hidden = false; renderHotkeyTable(); };
+    $('hkCancel').onclick = closeHotkeys;
+    $('hkReset').onclick = () => { stopRecording(); draft = { ...(overlayStatus.defaultHotkeys || {}) }; $('hkMsg').textContent = ''; renderHotkeyTable(); };
+    $('hkSave').onclick = async () => {
+      stopRecording();
+      const r = await overlay.setHotkeys(draft);
+      if (!r.ok) { $('hkMsg').className = 'small err'; $('hkMsg').textContent = r.reason; return; }
+      overlayStatus = await overlay.status();
+      if (r.failed && r.failed.length) {
+        const names = (overlayStatus.hotkeyInfo || []).filter(([k]) => r.failed.includes(k)).map(([, l]) => l);
+        $('hkMsg').className = 'small err';
+        $('hkMsg').textContent = `Saved, but another program already uses the keys for: ${names.join(', ')}. Pick different keys for those.`;
+        draft = { ...overlayStatus.hotkeys };
+        renderHotkeyTable(); renderHotkeyLegend();
+        return;
+      }
+      renderHotkeyLegend();
+      closeHotkeys();
+      toast('Hotkeys saved', 2000);
+    };
+    overlay.onStatus(takeStatus);
+    overlay.status().then(takeStatus).catch(e => console.error('status', e));
+  }
+
+  // ---------- panel ----------
+  function nodeColor(n) { return TYPE_COLOR[n.type]; }
+
+  const isInside = (x, e) => { for (let p = x.parentNode && clusters.all.find(y => y.nodes.includes(x.parentNode)); p; p = p.parentNode && clusters.all.find(y => y.nodes.includes(p.parentNode))) if (p === e) return true; return false; };
+  function renderPanel() {
+    const { data } = T();
+    const st = S();
+    $('tabPassive').classList.toggle('active', state.kind === 'passive');
+    $('tabAtlas').classList.toggle('active', state.kind === 'atlas');
+    $('version').textContent = state.kind === 'passive'
+      ? `Official passive tree data ${data.version} (Covens)`
+      : `Official atlas tree data ${data.version} (Covens)`;
+    $('classRow').hidden = state.kind !== 'passive';
+
+    const used = result.cost + clusterCost();
+    const total = data.points;
+    $('pointsUsed').textContent = used;
+    $('pointsTotal').textContent = total;
+    const over = used > total;
+    $('pointsUsed').parentElement.classList.toggle('over', over);
+    $('pointsBar').classList.toggle('over', over);
+    $('pointsBar').style.width = Math.min(100, used / total * 100) + '%';
+    const tc = st.targets.length;
+    $('solverStatus').textContent = st.fixed && st.fixed.length ? `Imported tree kept as it is (${st.fixed.length} nodes). Click one of its nodes to drop it.`
+      : tc === 0 ? 'Click nodes on the tree to add targets.'
+      : (result.exact ? `Proven minimum for these targets` : `Best path found (heuristic search, ${tc} targets)`) +
+        ` · ${result.ms ?? 0} ms` + (over ? ` · ${used - total} over budget` : '');
+
+    // targets
+    const list = $('targetList');
+    list.innerHTML = '';
+    $('targetCount').textContent = tc ? `(${tc})` : '';
+    for (const id of st.targets) {
+      const i = idxOf(id);
+      if (i === undefined) continue;
+      const n = data.nodes[i];
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="dot"></span><span class="name"></span><button class="x" title="Remove">&times;</button>`;
+      li.querySelector('.dot').style.background = nodeColor(n);
+      li.querySelector('.name').textContent = n.name || '(unnamed)';
+      li.querySelector('.name').title = n.s.join('\n');
+      li.querySelector('.x').onclick = ev => { ev.stopPropagation(); toggleTarget(i); };
+      li.onclick = () => centerOn(i, 0.2);
+      li.onmouseenter = () => { hover = i; dirty = true; };
+      li.onmouseleave = () => { hover = -1; dirty = true; };
+      if (n.choices) {
+        const sel = document.createElement('select');
+        sel.innerHTML = `<option value="">Choose ${n.type === 'mastery' ? 'mastery effect' : 'option'}...</option>`;
+        for (const c of n.choices) {
+          const o = document.createElement('option');
+          o.value = c.id; o.textContent = c.s.join(' ').replace(/\n/g, ' ');
+          if (String(st.choices[id]) === String(c.id)) o.selected = true;
+          sel.appendChild(o);
+        }
+        sel.onclick = ev => ev.stopPropagation();
+        sel.onchange = () => {
+          pushHistory();
+          if (sel.value) st.choices[id] = Number(sel.value); else delete st.choices[id];
+          save(); renderStats();
+        };
+        li.appendChild(sel);
+      }
+      list.appendChild(li);
+    }
+    const un = result.unreachable || [];
+    $('unreachable').hidden = !un.length;
+    $('unreachable').textContent = un.length ? `Can't reach: ${un.map(i => data.nodes[i].name).join(', ')} (blocked by avoided nodes).` : '';
+
+    // cluster jewel sockets with something chosen
+    const jw = state.kind === 'passive' ? (S().jewels || {}) : {};
+    const outerIds = Object.keys(jw).map(Number).filter(id => idxOf(id) !== undefined);
+    $('clusterSection').hidden = !outerIds.length;
+    $('clusterCount').textContent = outerIds.length ? `(${clusterCost()} points)` : '';
+    const ul = $('clusterList');
+    ul.innerHTML = '';
+    for (const id of outerIds) {
+      const i = idxOf(id);
+      const e = clusters.list.find(x => x.socketId === id);
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="dot" style="background:#9fd17a"></span><span class="name"></span><span class="muted"></span><button class="x" title="Edit">&#9998;</button><button class="x" title="Remove">&times;</button>`;
+      li.querySelector('.name').textContent = jewelSummary(jw[id]);
+      const nested = e ? clusters.all.filter(x => x !== e && x.live !== undefined && isInside(x, e)).map(x => jewelSummary(x.jewel)) : [];
+      li.querySelector('.name').title = [jewelSummary(jw[id]), ...nested.map(t => 'Inside: ' + t)].join('\n');
+      li.querySelector('.muted').textContent = e ? (e.live ? ` ${e.cost} pts` : ' socket not on path') : '';
+      const [edit, del] = li.querySelectorAll('.x');
+      edit.onclick = ev => { ev.stopPropagation(); openJewelDialog(id, false); };
+      del.onclick = ev => { ev.stopPropagation(); pushHistory(); dropJewel(id); save(); recompute(); };
+      li.onclick = () => centerOn(i, 0.12);
+      ul.appendChild(li);
+    }
+
+    // avoid
+    const al = $('avoidList');
+    al.innerHTML = '';
+    $('avoidCount').textContent = st.avoid.length ? `(${st.avoid.length})` : '';
+    for (const id of st.avoid) {
+      const i = idxOf(id);
+      if (i === undefined) continue;
+      const n = data.nodes[i];
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="dot" style="background:#e5534b"></span><span class="name"></span><button class="x" title="Remove">&times;</button>`;
+      li.querySelector('.name').textContent = n.name || '(unnamed)';
+      li.querySelector('.x').onclick = ev => { ev.stopPropagation(); toggleAvoid(i); };
+      li.onclick = () => centerOn(i, 0.2);
+      al.appendChild(li);
+    }
+    renderMechanics();
+    renderStats();
+  }
+
+  function renderMechanics() {
+    $('mechSection').hidden = state.kind !== 'atlas';
+    if (state.kind !== 'atlas') return;
+    const { data } = T();
+    const st = S();
+    st.highlight = st.highlight || [];
+    const total = new Array(mechanics.length).fill(0);
+    const taken = new Array(mechanics.length).fill(0);
+    data.nodes.forEach((n, i) => {
+      if (n.m === undefined || n.type === 'label') return;
+      total[n.m]++;
+      if (allocated.has(i)) taken[n.m]++;
+    });
+    const ul = $('mechList');
+    ul.innerHTML = '';
+    mechanics.forEach((name, m) => {
+      const li = document.createElement('li');
+      const on = st.highlight.includes(m);
+      li.className = on ? 'on' : '';
+      li.innerHTML = `<span class="check"></span><span class="icon"></span><span class="name"></span><span class="count muted"></span>`;
+      li.querySelector('.check').style.borderColor = mechColor(m);
+      if (on) li.querySelector('.check').style.background = mechColor(m);
+      li.querySelector('.icon').setAttribute('style', mechIconStyle(m, 20));
+      li.querySelector('.name').textContent = name;
+      li.querySelector('.count').textContent = `${taken[m]}/${total[m]}`;
+      li.title = 'Highlight ' + name + ' on the tree';
+      li.onclick = () => setGroups(st.highlight.includes(m) ? st.highlight.filter(x => x !== m) : [...st.highlight, m]);
+      ul.appendChild(li);
+    });
+    $('mechCount').textContent = st.highlight.length ? `(${st.highlight.length} on)` : '';
+    $('mechAuto').checked = !!st.autoSelect;
+  }
+
+  // The nodes "Add to selection" picks for a group: every allocatable node in it.
+  function groupPicks(m) {
+    return DATA.atlas.nodes.filter(n => n.m === m && n.type !== 'label' && n.type !== 'start').map(n => n.id);
+  }
+  // Changes which groups are highlighted. With "Add to selection" on, groups
+  // turned on add their picks to the targets and groups turned off remove them.
+  function setGroups(next) {
+    const st = S();
+    const before = new Set(st.highlight || []);
+    const after = new Set(next);
+    if (st.autoSelect) {
+      pushHistory();
+      for (const m of after) if (!before.has(m)) {
+        for (const id of groupPicks(m)) if (!st.targets.includes(id) && !st.avoid.includes(id)) st.targets.push(id);
+      }
+      for (const m of before) if (!after.has(m)) {
+        const drop = new Set(groupPicks(m));
+        st.targets = st.targets.filter(id => !drop.has(id));
+      }
+    }
+    st.highlight = [...after];
+    save();
+    renderMechanics();
+    dirty = true;
+    if (st.autoSelect) recompute();
+  }
+
+  // Sums stat lines that only differ by their numbers, e.g. "10% increased Life" x3 -> "30% increased Life".
+  function renderStats() {
+    const { data } = T();
+    const st = S();
+    const groups = new Map();
+    const add = line => {
+      const nums = [];
+      const key = line.replace(/\d+(\.\d+)?/g, m => { nums.push(Number(m)); return '#'; });
+      const g = groups.get(key);
+      if (g && g.nums.length === nums.length) { g.nums = g.nums.map((v, k) => v + nums[k]); g.count++; }
+      else groups.set(key, { nums, count: 1 });
+    };
+    const root = rootIndex();
+    for (const i of allocated) {
+      if (i === root) continue;
+      const n = data.nodes[i];
+      for (const s of n.s) add(s);
+      if (n.choices && st.choices[n.id] !== undefined) {
+        const c = n.choices.find(c => c.id === st.choices[n.id]);
+        if (c) for (const s of c.s) add(s);
+      }
+    }
+    const items = [...groups.entries()].map(([key, g]) => {
+      let k = 0;
+      const text = key.replace(/#/g, () => { const v = g.nums[k++]; return Number.isInteger(v) ? v : v.toFixed(1); });
+      return { text: g.nums.length ? text : (g.count > 1 ? `${text} (x${g.count})` : text), count: g.count };
+    }).sort((a, b) => b.count - a.count || a.text.localeCompare(b.text));
+    const ul = $('statList');
+    ul.innerHTML = '';
+    if (!items.length) { ul.innerHTML = '<li class="muted">Nothing allocated yet.</li>'; return; }
+    for (const it of items) {
+      const li = document.createElement('li');
+      li.textContent = it.text;
+      ul.appendChild(li);
+    }
+  }
+
+  // ---------- actions ----------
+  function toggleTarget(i) {
+    const n = T().data.nodes[i];
+    if (n.type === 'label') return;
+    if (n.type === 'start') {
+      if (state.kind === 'passive' && n.cls !== undefined && n.cls !== S().classIndex) setClass(n.cls);
+      return;
+    }
+    pushHistory();
+    const st = S();
+    const id = n.id;
+    const at = st.targets.indexOf(id);
+    if (at >= 0 || (st.fixed && st.fixed.includes(id))) {
+      if (at >= 0) st.targets.splice(at, 1);
+      delete st.choices[id];
+      if (st.fixed) st.fixed = st.fixed.filter(x => x !== id);
+      if (st.jewels && st.jewels[id]) dropJewel(id);
+    }
+    else {
+      st.targets.push(id);
+      st.avoid = st.avoid.filter(x => x !== id);
+    }
+    save(); recompute();
+    // a cluster socket: ask what goes in it
+    const cs = state.kind === 'passive' && T().data.cluster && T().data.cluster.sockets[id];
+    if (at < 0 && cs && !(st.jewels && st.jewels[id])) openJewelDialog(id, true);
+  }
+  function toggleAvoid(i) {
+    const n = T().data.nodes[i];
+    if (n.type === 'start' || n.type === 'label') return;
+    pushHistory();
+    const st = S();
+    const at = st.avoid.indexOf(n.id);
+    if (at >= 0) st.avoid.splice(at, 1);
+    else {
+      st.avoid.push(n.id); st.targets = st.targets.filter(x => x !== n.id);
+      if (st.fixed) st.fixed = st.fixed.filter(x => x !== n.id);
+    }
+    save(); recompute();
+  }
+  function setClass(ci) {
+    pushHistory();
+    S().classIndex = ci;
+    $('classSelect').value = ci;
+    save(); recompute();
+  }
+  function switchTree(kind) {
+    if (kind === state.kind) return;
+    savedViews[state.kind] = { ...view };
+    state.kind = kind;
+    save();
+    if (savedViews[kind]) Object.assign(view, savedViews[kind]); else fit();
+    $('search').value = ''; runSearch();
+    hover = -1;
+    recompute();
+  }
+  function undo() {
+    if (!history.length) return toast('Nothing to undo');
+    const prev = JSON.parse(history.pop());
+    const kindChanged = prev.kind !== state.kind;
+    state = prev;
+    save();
+    $('classSelect').value = S().classIndex;
+    if (kindChanged) fit();
+    recompute();
+  }
+
+  function toast(msg, ms = 2200) {
+    const t = $('toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => { t.hidden = true; }, ms);
+  }
+
+  // ---------- search ----------
+  function runSearch() {
+    const q = $('search').value.trim().toLowerCase();
+    searchMatches = [];
+    searchCursor = -1;
+    if (q.length >= 2) {
+      const txt = T().searchText;
+      for (let i = 0; i < txt.length; i++) if (txt[i].includes(q)) searchMatches.push(i);
+    }
+    $('searchInfo').textContent = q.length >= 2 ? `${searchMatches.length} match${searchMatches.length === 1 ? '' : 'es'}` : '';
+    dirty = true;
+  }
+
+  // ---------- build import/export ----------
+  function buildObject() {
+    const st = S();
+    const data = T().data;
+    return {
+      app: 'poe-tree-planner', tree: state.kind, version: data.version,
+      class: state.kind === 'passive' ? data.classes[st.classIndex] : undefined,
+      classIndex: st.classIndex, targets: st.targets, avoid: st.avoid, choices: st.choices,
+      allocated: result.nodes.map(i => data.nodes[i].id), points: result.cost + clusterCost(),
+      jewels: st.jewels && Object.keys(st.jewels).length ? st.jewels : undefined,
+    };
+  }
+  function loadBuild(obj) {
+    if (!obj || obj.app !== 'poe-tree-planner' || !trees[obj.tree]) throw new Error('Not a planner build');
+    pushHistory();
+    state.kind = obj.tree;
+    state[obj.tree] = {
+      classIndex: obj.classIndex ?? 3,
+      targets: (obj.targets || []).filter(id => trees[obj.tree].byId.has(id)),
+      avoid: (obj.avoid || []).filter(id => trees[obj.tree].byId.has(id)),
+      choices: obj.choices || {},
+      jewels: obj.jewels && typeof obj.jewels === 'object' ? obj.jewels : {},
+      highlight: state[obj.tree].highlight || [], autoSelect: state[obj.tree].autoSelect,
+    };
+    save();
+    $('classSelect').value = S().classIndex;
+    fit();
+    recompute();
+    toast('Build loaded');
+  }
+  // Imports a pathofexile.com, poe.ninja or poeplanner tree link. The link
+  // lists every allocated node; the notables, keystones, gateways, masteries
+  // and dead ends become targets, and the planner finds the route between them.
+  function importTreeLink(text) {
+    const link = TreeLink.decodeTreeLink(text);
+    return link ? applyLink(link) : false;
+  }
+  function applyLink(link) {
+    const fits = kind => link.ids.filter(id => trees[kind].byId.has(id)).length;
+    let kind = link.kindHint;
+    if (!kind) kind = fits('atlas') > fits('passive') ? 'atlas' : 'passive';
+    const tree = trees[kind];
+    const data = tree.data;
+    const alloc = new Set(link.ids.map(id => tree.byId.get(id)).filter(i => i !== undefined && data.nodes[i].type !== 'start'));
+    if (!alloc.size) return false;
+    const graph = TreeGraph.buildGraph(data, {});
+    const targets = [];
+    for (const i of alloc) {
+      const n = data.nodes[i];
+      let deg = 0;
+      for (const v of graph.adj[i]) if (alloc.has(v) || data.nodes[v].type === 'start') deg++;
+      if (['notable', 'keystone', 'gateway', 'mastery', 'jewel'].includes(n.type) || n.choices || deg <= 1) targets.push(n.id);
+    }
+    // PoB cluster jewels: rebuilt as expansions with the build's nodes as targets
+    let jewels = {};
+    let nestedSockets = 0;
+    if (kind === 'passive' && data.cluster && link.clusterIds && link.clusterIds.length) {
+      jewels = ClusterLib.fromPob(data, link.ids, link.clusterIds, link.clusterJewels);
+      nestedSockets = link.ids.filter(id => data.cluster.sockets[id] && data.cluster.sockets[id].parent !== undefined).length;
+      for (const sid of Object.keys(jewels).map(Number)) if (tree.byId.has(sid) && !targets.includes(sid)) targets.push(sid);
+    }
+    pushHistory();
+    altOffer = null; showAltBanner('hide');
+    state.kind = kind;
+    const prev = state[kind];
+    state[kind] = {
+      classIndex: kind === 'passive' && data.classes[link.classIndex] ? link.classIndex : prev.classIndex,
+      targets, avoid: [], highlight: prev.highlight || [], autoSelect: prev.autoSelect,
+      choices: Object.fromEntries(Object.entries(link.choices).filter(([id]) => tree.byId.has(Number(id)))),
+      jewels,
+      // shown exactly as imported first; findAlternative offers a cheaper one
+      fixed: [...alloc].map(i => data.nodes[i].id),
+    };
+    save();
+    $('classSelect').value = S().classIndex;
+    fit();
+    pendingImport = { linkPoints: alloc.size + nestedSockets + (link.clusterIds || []).length, skipped: link.ids.length - alloc.size - nestedSockets,
+      pob: link.format === 'pob' ? link : null, clusters: Object.values(jewels).filter(j => j.kind !== 'regular').length,
+      // every allocated cluster node is intentional: the alternative keeps them all
+      altJewels: JSON.parse(JSON.stringify(jewels)) };
+    recompute();
+    return true;
+  }
+  let pendingImport = null;
+
+  const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+  const decode = str => JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
+
+  // ---------- events ----------
+  function nodeAt(sx, sy) {
+    const [wx, wy] = toWorld(sx, sy);
+    const { data } = T();
+    let best = -1, bestD = Infinity;
+    for (let i = 0; i < data.nodes.length; i++) {
+      const n = data.nodes[i];
+      const r = Math.max(radiusOf(data, n), 6 / view.scale) * 1.15;
+      const d = (n.x - wx) ** 2 + (n.y - wy) ** 2;
+      if (d < r * r && d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  let drag = null;
+  canvas.addEventListener('mousedown', e => {
+    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false, button: e.button };
+  });
+  window.addEventListener('mousemove', e => {
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+    if (drag && drag.button === 0) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+      if (drag.moved) {
+        view.x = drag.vx + dx; view.y = drag.vy + dy;
+        canvas.classList.add('dragging');
+        $('tooltip').hidden = true;
+        dirty = true;
+        return;
+      }
+    }
+    if (e.target !== canvas) return;
+    const hc = clusterAt(sx, sy);
+    const hcId = hc ? hc.n.id : null;
+    if (hcId !== hoverC) { hoverC = hcId; dirty = true; }
+    const i = hc ? -1 : nodeAt(sx, sy);
+    if (i !== hover) { hover = i; dirty = true; }
+    canvas.classList.toggle('pointer', i >= 0 || !!hc);
+    if (hc) clusterTooltip(hc, sx, sy); else showTooltip(i, sx, sy);
+  });
+  window.addEventListener('mouseup', e => {
+    if (!drag) return;
+    const wasDrag = drag.moved;
+    drag = null;
+    canvas.classList.remove('dragging');
+    if (wasDrag || e.target !== canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const hc = clusterAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (hc) {
+      if (e.button === 0) toggleClusterNode(hc);
+      const again = clusterAt(e.clientX - rect.left, e.clientY - rect.top);
+      if (again) clusterTooltip(again, e.clientX - rect.left, e.clientY - rect.top);
+      return;
+    }
+    const i = nodeAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (i < 0) return;
+    if (e.button === 0) toggleTarget(i);
+    else if (e.button === 2) toggleAvoid(i);
+    showTooltip(i, e.clientX - rect.left, e.clientY - rect.top);
+  });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  // Touch: one finger drags, two fingers pinch-zoom, a tap targets a node
+  // (or a cluster node), a long press avoids it.
+  let touch = null;
+  const touchPoint = (t, rect) => [t.clientX - rect.left, t.clientY - rect.top];
+  canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    if (e.touches.length === 1) {
+      const [x, y] = touchPoint(e.touches[0], rect);
+      touch = { mode: 'pan', x, y, vx: view.x, vy: view.y, moved: false, t0: performance.now(), pinched: touch && touch.mode === 'pinch' };
+    } else if (e.touches.length >= 2) {
+      const [ax, ay] = touchPoint(e.touches[0], rect), [bx, by] = touchPoint(e.touches[1], rect);
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      touch = { mode: 'pinch', d0: Math.hypot(ax - bx, ay - by) || 1, s0: view.scale, world: toWorld(mx, my) };
+    }
+    $('tooltip').hidden = true;
+  }, { passive: false });
+  canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (!touch) return;
+    const rect = canvas.getBoundingClientRect();
+    if (touch.mode === 'pan' && e.touches.length === 1) {
+      const [x, y] = touchPoint(e.touches[0], rect);
+      if (Math.abs(x - touch.x) + Math.abs(y - touch.y) > 8) touch.moved = true;
+      if (touch.moved) { view.x = touch.vx + x - touch.x; view.y = touch.vy + y - touch.y; dirty = true; }
+    } else if (touch.mode === 'pinch' && e.touches.length >= 2) {
+      const [ax, ay] = touchPoint(e.touches[0], rect), [bx, by] = touchPoint(e.touches[1], rect);
+      const mx = (ax + bx) / 2, my = (ay + by) / 2;
+      view.scale = Math.min(1.2, Math.max(0.015, touch.s0 * Math.hypot(ax - bx, ay - by) / touch.d0));
+      // keep the point between the fingers under the fingers
+      view.x = mx - touch.world[0] * view.scale;
+      view.y = my - touch.world[1] * view.scale;
+      dirty = true;
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    e.preventDefault();
+    if (!touch) return;
+    const rect = canvas.getBoundingClientRect();
+    if (e.touches.length === 1) {
+      // one finger left after a pinch: carry on panning with it, no tap
+      const [x, y] = touchPoint(e.touches[0], rect);
+      touch = { mode: 'pan', x, y, vx: view.x, vy: view.y, moved: true };
+      return;
+    }
+    if (e.touches.length > 1) return;
+    const t = touch;
+    touch = null;
+    if (t.mode !== 'pan' || t.moved || t.pinched) return;
+    const longPress = performance.now() - t.t0 > 550;
+    const hc = clusterAt(t.x, t.y);
+    if (hc) { if (!longPress) toggleClusterNode(hc); const again = clusterAt(t.x, t.y); if (again) clusterTooltip(again, t.x, t.y); return; }
+    const i = nodeAt(t.x, t.y);
+    if (i < 0) return;
+    if (longPress) toggleAvoid(i); else toggleTarget(i);
+    hover = i; dirty = true;
+    showTooltip(i, t.x, t.y);
+  }, { passive: false });
+  canvas.addEventListener('touchcancel', () => { touch = null; });
+  canvas.addEventListener('mouseleave', () => { $('tooltip').hidden = true; if (hover !== -1 || hoverC !== null) { hover = -1; hoverC = null; dirty = true; } });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+
+  function showTooltip(i, sx, sy) {
+    const tip = $('tooltip');
+    if (i < 0) { tip.hidden = true; return; }
+    const n = T().data.nodes[i];
+    const st = S();
+    const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    let html = `<div class="tname">${esc(n.type === 'start' && n.cls !== undefined ? T().data.classes[n.cls] + ' start' : n.name || '(unnamed)')}</div>`;
+    html += `<div class="ttype">${TYPE_NAME[n.type]}${state.kind === 'atlas' && n.m !== undefined ? ' · ' + esc(mechanics[n.m]) : ''}</div>`;
+    for (const s of n.s) html += `<div class="tstat">${esc(s)}</div>`;
+    if (n.choices) {
+      const chosen = st.choices[n.id];
+      html += `<div class="trem">${n.type === 'mastery' ? 'Mastery effects' : 'Options'}:</div>`;
+      for (const c of n.choices) html += `<div class="tstat"${c.id === chosen ? ' style="color:#e0b45c"' : ''}>&bull; ${esc(c.s.join(' '))}</div>`;
+    }
+    if (n.rem) for (const s of n.rem) html += `<div class="trem">${esc(s)}</div>`;
+    const isT = st.targets.includes(n.id), isA = st.avoid.includes(n.id);
+    let stateText = isT ? 'Target (click to remove)' : isA ? 'Avoided (right click to allow)'
+      : allocated.has(i) ? 'On path' : '';
+    if (n.type === 'start' && state.kind === 'passive' && n.cls !== st.classIndex) stateText = 'Click to switch to this class';
+    if (stateText) html += `<div class="tstate">${stateText}</div>`;
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const r = canvas.getBoundingClientRect();
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.min(sx + 18, r.width - tw - 8) + 'px';
+    tip.style.top = (sy + 18 + th > r.height ? sy - th - 12 : sy + 18) + 'px';
+  }
+
+  $('tabPassive').onclick = () => switchTree('passive');
+  $('tabAtlas').onclick = () => switchTree('atlas');
+  $('classSelect').innerHTML = DATA.passive.classes.map((c, i) => `<option value="${i}">${c}</option>`).join('');
+  $('classSelect').value = state.passive.classIndex;
+  $('classSelect').onchange = e => setClass(Number(e.target.value));
+  $('clearTargets').onclick = () => { if (!S().targets.length) return; pushHistory(); S().targets = []; S().choices = {}; S().jewels = {}; save(); recompute(); };
+  $('clearClusters').onclick = () => { if (!Object.keys(S().jewels || {}).length) return; pushHistory(); S().jewels = {}; save(); recompute(); };
+  $('clearAvoid').onclick = () => { if (!S().avoid.length) return; pushHistory(); S().avoid = []; save(); recompute(); };
+  $('undo').onclick = undo;
+  $('zoomIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };
+  $('zoomOut').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.4); };
+  $('zoomFit').onclick = fit;
+  $('search').oninput = runSearch;
+  $('search').onkeydown = e => {
+    if (e.key === 'Enter' && searchMatches.length) {
+      searchCursor = (searchCursor + 1) % searchMatches.length;
+      centerOn(searchMatches[searchCursor], 0.2);
+      $('searchInfo').textContent = `${searchCursor + 1} of ${searchMatches.length} matches`;
+    }
+    if (e.key === 'Escape') { $('search').value = ''; runSearch(); }
+  };
+  // When hosted as a claude.ai artifact, file saves go through its downloads capability.
+  let hostDownloads = null;
+  if (window.claude && typeof window.claude.use === 'function') {
+    window.claude.use('downloads').then(d => { hostDownloads = d; }).catch(() => {});
+  }
+  $('exportBtn').onclick = () => {
+    const json = JSON.stringify(buildObject(), null, 2);
+    const filename = `${state.kind}-tree-${state.kind === 'passive' ? DATA.passive.classes[S().classIndex].toLowerCase() + '-' : ''}build.json`;
+    if (hostDownloads) {
+      hostDownloads.save({ filename, data: json }).catch(() => toast('Export cancelled'));
+      return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('importBtn').onclick = () => $('importFile').click();
+  $('importFile').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try { loadBuild(JSON.parse(await f.text())); } catch (err) { toast('Could not read that file'); }
+    e.target.value = '';
+  };
+  $('copyCode').onclick = async () => {
+    try { await navigator.clipboard.writeText(encode(buildObject())); toast('Build code copied'); }
+    catch (e) { toast('Clipboard not available'); }
+  };
+  $('pasteCode').onclick = async () => {
+    let text = null;
+    try { text = await navigator.clipboard.readText(); } catch (e) { /* clipboard read blocked */ }
+    if (text && await importAny(text)) return;
+    $('pasteBox').hidden = false;
+    $('pasteText').focus();
+  };
+  // Accepts this app's build codes and tree links from other sites.
+  function importText(text) {
+    if (TreeLink.pobBytes(text)) return false;   // a PoB code: needs importAny
+    try { loadBuild(decode(text)); return true; } catch (e) { /* not a planner code */ }
+    try { return importTreeLink(text); } catch (e) { return false; }
+  }
+  // Also takes Path of Building codes and PoB share links (pobb.in, pastebin...).
+  // Returns true when something loaded; shows its own message when a PoB import fails.
+  async function importAny(text) {
+    text = String(text || '').trim();
+    const raw = TreeLink.pobRawUrl(text);
+    if (raw) {
+      toast('Downloading the Path of Building build…', 15000);
+      let got;
+      if (overlay && overlay.fetchPob) got = await overlay.fetchPob(raw);
+      else {
+        try { const res = await fetch(raw); got = res.ok ? { ok: true, text: await res.text() } : { ok: false, error: `the site answered ${res.status}` }; }
+        catch (e) { got = { ok: false, error: 'the browser blocked the download' }; }
+      }
+      if (!got.ok) { toast(`Couldn't download that build (${got.error}). Open the link, copy the PoB code and paste that instead.`, 8000); return 'failed'; }
+      text = got.text;
+    }
+    if (raw || TreeLink.pobBytes(text) || /<PathOfBuilding/i.test(text)) {
+      let link = null;
+      try { link = await TreeLink.decodePob(text); } catch (e) { link = null; }
+      if (!link || !link.ids.length) { toast("That Path of Building build has no passive tree I can read.", 6000); return 'failed'; }
+      if (!applyLink(link)) { toast('None of the nodes in that build are on the current passive tree.', 6000); return 'failed'; }
+      return true;
+    }
+    return importText(text);
+  }
+  $('pasteLoad').onclick = async () => {
+    const ok = await importAny($('pasteText').value);
+    if (ok === true) { $('pasteBox').hidden = true; $('pasteText').value = ''; }
+    else if (!ok) toast('Not a recognised build code or tree link');
+  };
+  $('mechAll').onclick = () => setGroups(mechanics.map((_, i) => i));
+  $('mechNone').onclick = () => setGroups([]);
+  $('mechAuto').onchange = e => {
+    const st = S();
+    st.autoSelect = e.target.checked;
+    save();
+    // switching it on adds the groups that are already highlighted
+    if (st.autoSelect && st.highlight.length) {
+      const on = st.highlight;
+      st.highlight = [];
+      setGroups(on);
+    }
+  };
+  $('pasteCancel').onclick = () => { $('pasteBox').hidden = true; };
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && document.activeElement !== $('search')) { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select(); }
+  });
+  window.addEventListener('resize', resize);
+
+  // test hook
+  window.__planner = { screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+
+  resize();
+  fit();
+  recompute();
+  requestAnimationFrame(frame);
+})();

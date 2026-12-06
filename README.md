@@ -1,15 +1,222 @@
 # PoE Tree Planner (3.30 Covens)
 
-A Windows planner for the Path of Exile 1 passive skill tree and atlas tree.
-It finds the route to all the nodes you pick for the fewest points, imports
-Path of Building codes and tree links, plans cluster jewels, and has an
-in-game overlay that draws the path over the game's tree.
+A Windows desktop planner for the Path of Exile 1 passive skill tree and atlas
+passive tree. Click the nodes you want and the app finds the path that reaches
+all of them for the fewest points.
 
-## Download
+## Running it
 
-Get `PoE-Tree-Planner-win-x64.zip` from the
-[latest release](https://github.com/yarrpen/poe-tree-planner/releases/latest),
-unzip it anywhere and run `PoE Tree Planner.exe`. No install is needed.
+Download `PoE-Tree-Planner-win-x64.zip` from the
+[Releases page](https://github.com/yarrpen/poe-tree-planner/releases/latest), unzip it anywhere, and run
+`PoE Tree Planner.exe`. No install is needed. The exe isn't code-signed, so
+Windows SmartScreen may warn the first time: click **More info**, then
+**Run anyway**.
 
-The exe isn't code-signed, so Windows SmartScreen may warn the first time:
-click **More info**, then **Run anyway**.
+## HTML version
+
+`poe-tree-planner.html` is the same planner in one file. Open it in any
+browser (Chrome, Edge, Firefox); it works offline and needs nothing else.
+Rebuild it with `npm run build:html`.
+
+## Using it
+
+- **Left click** a node to make it a target. Click again to remove it.
+- **Right click** a node to avoid it. Paths will route around it.
+- **Click another class's start** (or use the Class dropdown) to switch class.
+- **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo.
+- Masteries and atlas choice notables get a dropdown in the target list to pick the effect.
+- The panel shows points used out of the total available (123 passive, 150 atlas)
+  and adds up the stats of everything allocated.
+- **Search** results get red circles.
+- Nodes are drawn with the in-game icons and frames (GGG's official sprite
+  sheets from the tree exports).
+- **Highlight groups** (atlas) lights up the mechanics you tick and dims the
+  rest. With **Add highlighted groups to the selection** ticked, turning a
+  group on adds every node in it as a target so the path is drawn; turning it
+  off removes them. Generic nodes on the spokes between
+  regions (map drop chance, pack size and so on) belong to no group.
+- **After an import** the tree is first shown exactly as imported. The planner
+  then looks for a cheaper way to link its notables, keystones, jewel sockets,
+  masteries and dead ends. Cluster jewel nodes are always kept as they are. If
+  it finds one, a banner says how many points it saves and offers to show it:
+  red rings mark nodes it drops, green rings nodes it adds. Use the
+  alternative, or go back to the import. While the import is kept as it is,
+  clicking one of its nodes drops it from the tree.
+- **Cluster jewels**: clicking one of the six outer cluster sockets asks what
+  goes in it: a regular jewel, or a small, medium or large cluster jewel with
+  its number of passives ("Adds N Passive Skills"), notables and jewel
+  sockets. The jewel's nodes are drawn where the game puts them (generic
+  "Cluster notable", "Cluster small passive" and socket nodes). Click them to
+  target them; the cheapest way round the ring is counted in the points.
+  Clicking a socket inside a cluster asks again (medium, small or regular).
+  Edit or remove jewels under "Cluster jewels" in the side panel. The overlay
+  draws the cluster path too, and clicking those nodes in game ticks them off.
+- **Import file / Export build** load and save a `.json` file. **Copy code**
+  puts a build code on the clipboard. Your current plan is also saved automatically.
+- **Paste link / code** accepts:
+  - Path of Building codes ("Generate" in PoB's Import/Export tab) and PoB share
+    links: pobb.in, pastebin.com, poe.ninja/pob, pob.codes, rentry, poedb, maxroll.
+    The planner loads the build's active passive tree. Ascendancy nodes are
+    skipped, and PoB builds carry no atlas tree. Cluster jewels come in
+    as real expansions (see Cluster jewels below), sized from the build's items. Share links
+    download in the Windows app; in the browser version paste the code instead.
+  - poe.ninja atlas tree links (`https://poe.ninja/poe1/atlas-trees/<league>/tree/<code>`)
+  - official pathofexile.com passive and atlas tree links
+  - poeplanner.com tree links
+  - build codes copied from this app
+
+  A tree link lists every allocated node. The planner keeps its notables,
+  keystones, gateways, masteries and end points as targets and works out the
+  route itself, then tells you if that route is cheaper than the link's.
+
+## In-game overlay (desktop app)
+
+The overlay has two parts, both see-through, always on top of the game, and
+both let clicks pass through to the game. Pick either or both in the planner.
+
+- **Path on the in-game tree:** draws your planned path over the game's own
+  tree. Done steps are green, the next step glows gold with a pulsing ring on
+  its target, later steps are orange, and every target has its step number.
+- **Step list:** a small panel listing the steps in order: each step is the
+  next target plus the points on the way to it.
+
+### Lining the path up with the game
+
+**Snap (Ctrl+Shift+S, or Snap to game in the planner).** Open the tree in game
+and press Ctrl+Shift+S. The app takes one screenshot of your main monitor,
+finds where the tree is and how far it is zoomed, and puts the drawing on top.
+The first snap searches every zoom level and takes several seconds. Later
+snaps start from where the drawing already is and take well under a second.
+If it can't find the tree it says so and leaves the drawing where it was.
+
+The matcher compares the whole tree's shape (every line and every node
+circle) with the screenshot, not a few landmarks, so it still works zoomed far
+in where no keystone is on screen. It can fail at the empty outer edge of the
+tree, or when a big window or tooltip covers most of it.
+
+**Following your mouse** ("Follow my panning and zooming", on by default).
+While the path overlay is shown, the app listens to your mouse, read-only:
+
+- **Drag:** the drawing moves with the mouse, one to one, every frame.
+- **Scroll:** each wheel step zooms the drawing by the same step the game uses,
+  around the cursor. The app doesn't know that step at first: the first scroll
+  is a guess (the drawing shows faded), and the check below measures it. After
+  one or two scrolls the prediction is exact. It also learns the game's
+  zoom limits.
+
+**Check and correct after moving** (on by default). Once the mouse has been
+still for about half a second, one quick screenshot checks the drawing near
+where it already is and corrects any drift. It runs in the background and the
+drawing never waits for it. The overlay blinks off for a split second while the
+screenshot is taken.
+Turn it off and the drawing runs on mouse maths alone.
+
+The hook never sends, blocks or changes any input, and only listens while the
+path overlay is visible. If you leave the overlay showing while you play,
+left-drags in the game world will nudge the drawing (the next check puts it
+back). Hide it with Ctrl+Shift+O when you're not on the tree.
+
+If snapping misses on your setup, press **Save last screenshot** in the
+planner. It saves the screenshot the app used, plus a short log
+(poe-tree-snap-*.png and .txt), to your desktop so you can share them.
+
+While lining up by hand: hold Shift for fine control (Alt for very fine) when
+scrolling or dragging; the arrow keys nudge by 1 px (Shift ¼ px, Alt 0.1 px),
+and + / − zoom in tiny steps.
+
+**Fully zoomed out.** Snapping doesn't work reliably there, because everything
+is tiny. Line it up by hand with Ctrl+Shift+A instead.
+
+**Leave the overlay out of screenshots** (Windows 10 version 2004 or newer, on
+by default): the overlay is invisible to screen captures, so snapping never
+sees the app's own lines and nothing blinks. Turn it off only if the overlay
+doesn't show up at all.
+
+**By hand (Ctrl+Shift+A)**, if the snap can't find the tree:
+
+1. Open the passive (or atlas) tree in game.
+2. Press **Ctrl+Shift+A** (or **Line up by hand** in the planner). The whole
+   tree appears faintly in blue on top of the game.
+3. **Drag** to move it and **scroll** to zoom it until the blue nodes sit on the
+   game's nodes. **Shift+scroll** zooms finely, the **arrow keys** nudge by a pixel.
+   Matching two nodes far apart (your start and a far keystone) is quickest.
+4. Press **Enter** or **Ctrl+Shift+A** again to lock it. Clicks go to the game again.
+
+The lineup is saved for each tree.
+
+- Run Path of Exile in **Windowed Fullscreen** (or Windowed). True fullscreen
+  hides every other window, so no overlay can show there.
+- **Show overlay** in the planner's side panel, or **Ctrl+Shift+O** anywhere.
+- **Clicking any node on the path** in game marks it allocated (a plain click,
+  not a drag): the line turns green up to it and the points count goes up.
+  Clicking a step's numbered target ticks the whole step off. This needs the path lined up with the game; turn it off with
+  "Tick steps off when I click their node" in the planner.
+- **Ctrl+Shift+N** marks the next step done, **Ctrl+Shift+B** undoes the last one.
+- **Ctrl+Shift+T** switches between the passive and atlas plan.
+- **Hotkey settings** in the planner lets you change any of these keys. The
+  overlay's step list and the planner always show the current keys.
+- **Ctrl+Shift+S** snaps the path drawing onto the game from a screenshot.
+- **Ctrl+Shift+A** lines up the path drawing by hand (see above).
+- **Ctrl+Shift+M** toggles move mode for the step list: drag the title bar,
+  resize from the edges, or click steps to tick them. Press it again to lock it.
+- **Reset progress** in the planner clears the ticks for the open tree.
+
+It only shows your plan, listens for its own hotkeys and (while following)
+watches your mouse. It doesn't read the game's memory or files and never sends
+or changes input to the game. Progress and the
+overlay's position are saved between runs. The planner window has to stay open
+(it can be minimised) for the overlay to work.
+
+## How the pathing works
+
+Connecting a set of nodes from your start with the fewest points is the
+Steiner tree problem. The planner:
+
+- solves it **exactly** (Dreyfus-Wagner) when you have up to 10 targets, and
+  says "Proven minimum";
+- for more targets, builds a tree greedily from every target, improves it with
+  key-path exchange, then re-solves small regions of the tree exactly. In tests
+  against the exact solver it matched the true minimum in 74 of 75 random
+  cases (the other was 1 point over).
+
+Rules it follows: you can't path through another class's start, masteries can
+only be taken next to an allocated node of their cluster (never pathed
+through), and an allocated atlas gateway lets you take nodes next to its
+partner gateway.
+
+Not included: ascendancy trees, cluster jewel sub-trees, bloodline/alternate
+ascendancies and anointment-only nodes.
+
+## Tree data
+
+Data comes from Grinding Gear Games' official exports:
+
+- Passive tree: `grindinggear/skilltree-export`, tag 3.30.0 (labelled "3.30.0 preview", 2026-11-12)
+- Atlas tree: `grindinggear/atlastree-export`, commit "3.30.0c" (2026-11-19)
+
+To update for a new patch, put the new `data.json` files in `raw/` and the
+sprite sheets in `raw/assets/` (then run `python3 scripts/convert-assets.py`) (adjust the
+file names in `scripts/build-data.js`) and run `npm run data`.
+
+## Building from source
+
+Needs Node.js 20+.
+
+```
+npm install
+npm start              # run in a window
+npm test               # solver checks
+npm run package:win    # builds dist/PoE Tree Planner-win32-x64/
+```
+
+Packaging for Windows works from Windows, macOS or Linux.
+
+## Building from source
+
+```
+npm install
+npm test
+npm start                 # run the app
+npm run package:win       # Windows build in dist/
+node scripts/build-html.js  # single-file HTML version in dist/
+```

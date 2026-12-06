@@ -1,0 +1,70 @@
+# On every push to main: test, build the Windows app and publish it as the
+# latest release, and rebuild the website (GitHub Pages).
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:win
+      - name: Zip the app
+        shell: pwsh
+        run: |
+          $app = "dist/PoE Tree Planner-win32-x64"
+          Get-ChildItem "$app/locales" | Where-Object { $_.Name -notin @('en-US.pak', 'en-GB.pak') } | Remove-Item
+          Copy-Item README.md $app
+          Compress-Archive -Path $app -DestinationPath PoE-Tree-Planner-win-x64.zip -CompressionLevel Optimal
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")-build.${{ github.run_number }}"
+          gh release create "$tag" PoE-Tree-Planner-win-x64.zip --target "${{ github.sha }}" --latest \
+            --title "PoE Tree Planner ($tag)" \
+            --notes "Windows x64 build of ${{ github.sha }}. Unzip and run \"PoE Tree Planner.exe\". SmartScreen may warn the first time: More info, then Run anyway."
+
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site
+        env:
+          DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/PoE-Tree-Planner-win-x64.zip
+        run: |
+          node scripts/build-html.js
+          mkdir _site
+          cp dist/poe-tree-planner.html _site/index.html
+          if [ -f CNAME ]; then cp CNAME _site/; fi
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

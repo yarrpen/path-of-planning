@@ -1,0 +1,22 @@
+{
+  "name": "poe-tree-planner",
+  "productName": "PoE Tree Planner",
+  "version": "1.0.0",
+  "description": "Plan Path of Exile 3.30 passive and atlas trees with automatic minimum-point pathing",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "data": "node scripts/build-data.js",
+    "test": "node test/solver.test.js && node test/treelink.test.js && node test/clusters.test.js && node test/steps.test.js",
+    "package:win": "electron-packager . \"PoE Tree Planner\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/raw --ignore=^/dist --ignore=^/test --ignore=^/scripts --asar.unpack=**/*.node",
+    "build:html": "node scripts/build-html.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.6.1"
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
+  }
+}

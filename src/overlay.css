@@ -1,0 +1,32 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+  font: 13px/1.35 "Segoe UI", system-ui, sans-serif; color: #e8e4da; user-select: none; }
+#card { position: absolute; inset: 0; display: flex; flex-direction: column; background: rgba(10, 11, 15, 0.78);
+  border: 1px solid rgba(224, 180, 92, 0.35); border-radius: 10px; overflow: hidden; }
+body.move #card { border: 2px dashed #e0b45c; background: rgba(10, 11, 15, 0.9); }
+body.move #head { -webkit-app-region: drag; cursor: move; }
+#head { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 12px 4px; }
+#tree { font-weight: 700; color: #e0b45c; }
+.muted { color: #9a978f; font-size: 12px; }
+.bar { height: 3px; margin: 0 12px; background: rgba(255,255,255,.08); border-radius: 2px; }
+#bar { height: 100%; width: 0; background: #e0b45c; border-radius: 2px; }
+#steps { list-style: none; margin: 6px 0 0; padding: 0 8px; flex: 1; overflow: hidden; }
+#steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 2px 6px; padding: 5px 6px; border-radius: 6px; }
+#steps li.done { opacity: .4; }
+#steps li.done .name { text-decoration: line-through; }
+#steps li.next { background: rgba(224, 180, 92, 0.16); outline: 1px solid rgba(224, 180, 92, .5); }
+body.move #steps li { cursor: pointer; }
+.tick { grid-row: span 2; width: 14px; height: 14px; margin-top: 2px; border: 2px solid #8a8678; border-radius: 4px; }
+li.done .tick { background: #e0b45c; border-color: #e0b45c; }
+li.next .tick { border-color: #e0b45c; }
+.name { font-weight: 600; }
+.name .kind { font-weight: 400; font-size: 11px; color: #9a978f; margin-left: 4px; }
+li.keystone .name { color: #cdb6ff; } li.notable .name { color: #9ec4f0; } li.mastery .name { color: #9fdc9f; }
+.points { color: #e0b45c; font-weight: 600; white-space: nowrap; }
+.sub { grid-column: 2 / 4; font-size: 11.5px; color: #b5b1a6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li.next .sub { white-space: normal; }
+.empty { padding: 14px 12px; color: #b5b1a6; }
+#foot { padding: 5px 12px 7px; font-size: 11px; color: #8a8678; border-top: 1px solid rgba(255,255,255,.06); }
+#foot b { color: #c9c4b8; font-weight: 600; }
+
+#foot .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
+#foot .keys span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

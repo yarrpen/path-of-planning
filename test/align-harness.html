@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>align harness</title></head>
+<body style="margin:0;background:#000">
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="../src/data/passive.js"></script>
+<script src="../src/data/atlas.js"></script>
+<script src="../src/align.js"></script>
+<script>
+// Draws a game-like screenshot of the tree with GGG's sprites at a known
+// zoom and offset, so the matcher can be scored against the truth.
+const imgs = {};
+function load(file) {
+  return imgs[file] || (imgs[file] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = '../src/assets/' + file; }));
+}
+async function drawScene(kind, s, tx, ty, seed) {
+  const data = TREE_DATA[kind];
+  const c = document.getElementById('c'), g = c.getContext('2d');
+  let sd = seed;
+  const rnd = () => (sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  // background: dark, with soft blotches like the game's art
+  g.fillStyle = kind === 'atlas' ? '#0d1117' : '#0b0a09'; g.fillRect(0, 0, 1920, 1080);
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * 1920, y = rnd() * 1080, r = 40 + rnd() * 260;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(${60 + rnd() * 60},${50 + rnd() * 40},${40 + rnd() * 30},${0.08 + rnd() * 0.12})`);
+    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  g.save();
+  g.setTransform(s, 0, 0, s, tx, ty);
+  // decorative group backgrounds, like the game's ornate circles
+  if (window.clutter) {
+    for (const [id, gr] of Object.entries(data.groups)) {
+      if (rnd() > 0.5) continue;
+      const r = 150 + rnd() * 350;
+      g.strokeStyle = `rgba(120, 100, 70, ${0.25 + rnd() * 0.3})`; g.lineWidth = 16 + rnd() * 20;
+      g.beginPath(); g.arc(gr.x, gr.y, r, 0, Math.PI * 2); g.stroke();
+      g.lineWidth = 4; g.beginPath(); g.arc(gr.x, gr.y, r * 0.8, 0, Math.PI * 2); g.stroke();
+    }
+  }
+  if (window.noTree) { g.restore(); return g.getImageData(0, 0, 1920, 1080); }
+  // connecting lines, brownish and a bit translucent
+  g.strokeStyle = 'rgba(150, 128, 92, 0.75)';
+  g.lineWidth = 10;
+  g.beginPath();
+  for (const [a, b, gate] of data.edges) {
+    if (gate) continue;
+    const A = data.nodes[a], B = data.nodes[b];
+    if (A.type === 'mastery' || B.type === 'mastery') continue;
+    g.moveTo(A.x, A.y);
+    if (A.g === B.g && A.o === B.o && A.o > 0) {
+      const gr = data.groups[A.g], r = data.radii[A.o];
+      const a1 = Math.atan2(A.y - gr.y, A.x - gr.x);
+      let d = Math.atan2(B.y - gr.y, B.x - gr.x) - a1;
+      while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      g.arc(gr.x, gr.y, r, a1, a1 + d, d < 0);
+    } else g.lineTo(B.x, B.y);
+  }
+  g.stroke();
+  // nodes with their real icons and frames
+  const S = data.sprites;
+  for (const n of data.nodes) {
+    const parts = [];
+    const icon = n.ic !== undefined ? data.icons[n.ic] : null;
+    const alloc = rnd() < 0.15;
+    const A = alloc ? 'Active' : 'Inactive';
+    if (n.type === 'normal') parts.push(['normal' + A, icon], ['frame', alloc ? 'PSSkillFrameActive' : 'PSSkillFrame']);
+    else if (n.type === 'notable') parts.push(['notable' + A, icon], ['frame', alloc ? 'NotableFrameAllocated' : 'NotableFrameUnallocated']);
+    else if (n.type === 'keystone') parts.push(['keystone' + A, icon], ['frame', 'KeystoneFrameUnallocated']);
+    else if (n.type === 'jewel') parts.push(['frame', 'JewelFrameUnallocated']);
+    else if (n.type === 'mastery') parts.push(['masteryInactive', icon]);
+    else if (n.type === 'label') parts.push(['mastery', icon]);
+    else if (n.type === 'gateway') parts.push(['wormholeInactive', 'Wormhole'], ['frame', 'WormholeFrameUnallocated']);
+    else if (n.type === 'start') { g.fillStyle = '#5a4a2a'; g.beginPath(); g.arc(n.x, n.y, 120, 0, 7); g.fill(); }
+    for (const [sk, key] of parts) {
+      const sheet = S.sheets[sk]; const c = sheet && key && sheet.coords[key];
+      if (!c) continue;
+      const img = await load(sheet.file);
+      const w = c[2] / S.zoom, h = c[3] / S.zoom;
+      g.drawImage(img, c[0], c[1], c[2], c[3], n.x - w / 2, n.y - h / 2, w, h);
+    }
+  }
+  g.restore();
+  // UI: top bar with text, bottom bar
+  g.fillStyle = '#1b1711'; g.fillRect(0, 0, 1920, 70); g.fillRect(0, 1000, 1920, 80);
+  g.fillStyle = '#c8b68a'; g.font = '28px serif'; g.fillText('Passive Skill Points Left: 12      Search', 40, 45);
+  // sensor noise
+  const im = g.getImageData(0, 0, 1920, 1080);
+  for (let i = 0; i < im.data.length; i += 4) { const v = (rnd() - 0.5) * 10; im.data[i] += v; im.data[i + 1] += v; im.data[i + 2] += v; }
+  g.putImageData(im, 0, 0);
+  return im;
+}
+window.runCase = async (kind, s, tx, ty, seed, prior) => {
+  const im = await drawScene(kind, s, tx, ty, seed);
+  const r = TreeAlign.locate(TREE_DATA[kind], { data: im.data, width: 1920, height: 1080 },
+    { prior, makeCanvas: (w, h) => new OffscreenCanvas(w, h) });
+  // error: distance between true and found screen position of three points
+  const data = TREE_DATA[kind];
+  const probe = [[960, 540], [300, 300], [1600, 900]].map(([sx, sy]) => [(sx - tx) / s, (sy - ty) / s]);
+  const err = r.scale ? Math.max(...probe.map(([x, y]) => Math.hypot(x * r.scale + r.tx - (x * s + tx), y * r.scale + r.ty - (y * s + ty)))) : 1e9;
+  return { ok: r.ok, conf: +(r.confidence || 0).toFixed(1), ms: r.ms, err: +err.toFixed(1), scaleFound: +(r.scale || 0).toFixed(4) };
+};
+</script>
+</body></html>

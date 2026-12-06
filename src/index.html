@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:">
+  <title>PoE Tree Planner</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <main id="stage">
+      <canvas id="tree"></canvas>
+      <div id="tooltip" hidden></div>
+      <div id="altBanner" hidden>
+        <div id="altText"></div>
+        <div class="buttons"><button id="altShow" class="primary">Show the alternative</button><button id="altKeep">Keep the import</button><button id="altAccept" class="primary">Use the alternative</button><button id="altBack">Back to the import</button></div>
+      </div>
+      <div id="hint">Left click: target a node &middot; Right click: avoid a node &middot; Drag: pan &middot; Wheel: zoom &middot; Ctrl+Z: undo &middot; Touch: drag, pinch, tap to target, hold to avoid</div>
+      <div id="zoom">
+        <button id="zoomIn" title="Zoom in">+</button>
+        <button id="zoomOut" title="Zoom out">&minus;</button>
+        <button id="zoomFit" title="Fit tree">&#9635;</button>
+      </div>
+    </main>
+    <aside id="panel">
+      <div class="tabs">
+        <button id="tabPassive" class="tab active">Passive tree</button>
+        <button id="tabAtlas" class="tab">Atlas tree</button>
+      </div>
+      <div id="version" class="muted small"></div>
+
+      <section id="classRow">
+        <label for="classSelect">Class</label>
+        <select id="classSelect"></select>
+      </section>
+
+      <section class="points">
+        <div class="pointsLine"><span id="pointsUsed">0</span><span class="muted"> / <span id="pointsTotal">0</span> points</span></div>
+        <div class="bar"><div id="pointsBar"></div></div>
+        <div id="solverStatus" class="muted small"></div>
+      </section>
+
+      <section>
+        <input id="search" type="search" placeholder="Search nodes and stats (Enter: next match)" autocomplete="off">
+        <div id="searchInfo" class="muted small"></div>
+      </section>
+
+      <section id="mechSection">
+        <div class="sectionHead"><h3>Highlight groups <span id="mechCount" class="muted"></span></h3>
+          <span><button id="mechAll" class="link">All</button> <button id="mechNone" class="link">None</button></span></div>
+        <label class="autoSel" title="When on, highlighting a group adds every node in it to your targets, and the path to them is drawn. Turning the group off removes them again.">
+          <input type="checkbox" id="mechAuto"> Add highlighted groups to the selection</label>
+        <ul id="mechList" class="mechs"></ul>
+      </section>
+
+      <section>
+        <div class="sectionHead"><h3>Targets <span id="targetCount" class="muted"></span></h3><button id="clearTargets" class="link">Clear</button></div>
+        <ul id="targetList" class="list"></ul>
+        <div id="unreachable" class="warn small" hidden></div>
+      </section>
+
+      <section id="clusterSection" hidden>
+        <div class="sectionHead"><h3>Cluster jewels <span id="clusterCount" class="muted"></span></h3><button id="clearClusters" class="link">Clear</button></div>
+        <p class="small muted">Click a cluster socket on the tree to choose its jewel. Click the jewel's nodes to target them; sockets inside ask again.</p>
+        <ul id="clusterList" class="list"></ul>
+      </section>
+
+      <section>
+        <div class="sectionHead"><h3>Avoided <span id="avoidCount" class="muted"></span></h3><button id="clearAvoid" class="link">Clear</button></div>
+        <ul id="avoidList" class="list"></ul>
+      </section>
+
+      <section>
+        <div class="sectionHead"><h3>Allocated stats</h3></div>
+        <ul id="statList" class="stats"></ul>
+      </section>
+
+      <section id="winSection" hidden>
+        <h3>Windows app</h3>
+        <p class="small muted">The desktop version adds the in-game overlay (path drawn over the game's tree, step list, hotkeys). Unzip it and run "PoE Tree Planner.exe".</p>
+        <div class="buttons"><button id="winDownload">Download for Windows</button></div>
+        <div id="winStatus" class="small muted"></div>
+      </section>
+      <section id="overlaySection" hidden>
+        <div class="sectionHead"><h3>In-game overlay</h3><span id="overlayProgress" class="muted small"></span></div>
+        <div class="ovModes">
+          <label><input type="checkbox" id="ovTree" checked> Path on the in-game tree</label>
+          <label><input type="checkbox" id="ovList" checked> Step list</label>
+          <label title="Moves and zooms the path with your mouse drags and scroll wheel while it's shown. Read-only: it never changes or sends input."><input type="checkbox" id="ovFollow" checked> Follow my panning and zooming</label>
+          <label title="After you stop dragging or scrolling, one quick screenshot checks the drawing and corrects it. It also teaches the app how far one scroll step zooms. Runs in the background; the drawing never waits for it."><input type="checkbox" id="ovCorrect" checked> Check and correct after moving</label>
+          <label title="When you click a step's target node in game (a click, not a drag), that step is ticked off. Needs the path lined up with the game."><input type="checkbox" id="ovAutotick" checked> Tick steps off when I click their node</label>
+          <label id="ovExcludeRow" hidden title="Windows 10 (2004) or newer: the overlay is invisible to screenshots, so snapping never sees the app's own lines and nothing blinks. Turn off only if the overlay doesn't show at all."><input type="checkbox" id="ovExclude" checked> Leave the overlay out of screenshots</label>
+          <span id="hookWarn" class="warn small" hidden></span>
+        </div>
+        <div class="buttons"><button id="overlayToggle">Show overlay</button><button id="overlaySnap">Snap to game</button><button id="overlayAlign">Line up by hand</button>
+          <button id="overlayReset">Reset progress</button><button id="overlayCalibrate" hidden title="Zoom the game fully out first. Then: line up by hand, scroll in a few steps, line up by hand again. Measures how far one scroll step zooms the game.">Calibrate zoom</button><button id="overlayForget" hidden title="Drops the hand calibration so snapping and the automatic checks work again">Forget calibration</button><button id="overlaySaveShot" title="Saves the last screenshot the app took to your desktop, so you can share it if snapping misses">Save last screenshot</button></div>
+        <div id="saveShotMsg" class="muted small"></div>
+        <div id="zoomInfo" class="muted small" hidden></div>
+        <div class="muted small" style="margin-top:6px">Run the game in Windowed Fullscreen.</div>
+        <ul id="hotkeyLegend" class="hotkeyLegend"></ul>
+        <div class="buttons"><button id="hotkeySettings">Hotkey settings</button></div>
+      </section>
+
+      <section class="buttons">
+        <button id="undo">Undo</button>
+        <button id="exportBtn">Export build</button>
+        <button id="importBtn">Import file</button>
+        <button id="copyCode">Copy code</button>
+        <button id="pasteCode">Paste link / code</button>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </section>
+      <section id="pasteBox" hidden>
+        <textarea id="pasteText" rows="4" placeholder="Paste a Path of Building code or link (pobb.in, pastebin, poe.ninja/pob), a poe.ninja, pathofexile.com or poeplanner tree link, or a build code from this app"></textarea>
+        <div class="buttons"><button id="pasteLoad">Load code</button><button id="pasteCancel">Cancel</button></div>
+      </section>
+      <div id="toast" hidden></div>
+    </aside>
+  </div>
+  <div id="jwDialog" class="hkDialog" hidden>
+    <div class="hkBox jwBox" role="dialog" aria-labelledby="jwTitle">
+      <h3 id="jwTitle">What goes in this socket?</h3>
+      <div id="jwKinds" class="jwKinds"></div>
+      <div id="jwNums" class="jwNums">
+        <label>Passives (the "Adds N Passive Skills" line) <span id="jwPassRange" class="muted"></span> <input id="jwPassives" type="number"></label>
+        <label>Notables <input id="jwNotables" type="number"></label>
+        <label>Jewel sockets <input id="jwSockets" type="number"></label>
+        <div id="jwSmall" class="muted small"></div>
+      </div>
+      <div class="buttons"><button id="jwSave">Save</button><button id="jwRemove">Remove jewel</button><button id="jwCancel">Cancel</button></div>
+    </div>
+  </div>
+  <div id="hkDialog" class="hkDialog" hidden>
+    <div class="hkBox" role="dialog" aria-labelledby="hkTitle">
+      <h3 id="hkTitle">Hotkey settings</h3>
+      <p class="muted small">Click a key, then press the new combination. Use Ctrl, Alt or Shift with it (or an F key),
+        so it doesn't take a key the game needs. Esc cancels, Backspace leaves the action unbound.
+        These work everywhere, including in game.</p>
+      <table id="hkTable"></table>
+      <div id="hkMsg" class="small"></div>
+      <div class="buttons"><button id="hkSave" class="primary">Save</button><button id="hkReset">Reset to defaults</button><button id="hkCancel">Cancel</button></div>
+    </div>
+  </div>
+  <script src="data/passive.js"></script>
+  <script src="data/atlas.js"></script>
+  <script src="graph.js"></script>
+  <script src="solver.js"></script>
+  <script src="treelink.js"></script>
+  <script src="clusters.js"></script>
+  <script src="steps.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Planner overlay</title>
+  <link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div id="card">
+    <header id="head">
+      <div><span id="tree"></span> <span id="progress" class="muted"></span></div>
+      <div id="pts" class="muted"></div>
+    </header>
+    <div class="bar"><div id="bar"></div></div>
+    <ol id="steps"></ol>
+    <footer id="foot"></footer>
+  </div>
+  <script src="overlay.js"></script>
+</body>
+</html>

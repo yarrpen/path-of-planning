@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Planner path overlay</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none;
+      font: 14px/1.4 "Segoe UI", system-ui, sans-serif; color: #f2eee4; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 0 0; will-change: transform; }
+    body.align { background: rgba(0, 0, 0, 0.12); cursor: grab; }
+    body.align.dragging { cursor: grabbing; }
+    #help { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); max-width: 760px;
+      background: rgba(10, 11, 15, 0.92); border: 2px solid #e0b45c; border-radius: 10px; padding: 10px 16px;
+      text-align: center; pointer-events: none; }
+    #help b { color: #e0b45c; }
+    #help .small { font-size: 12px; color: #b5b1a6; margin-top: 4px; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="help" hidden>
+    <div><b>Lining up the path with the game</b> (<span id="helpTree"></span>)</div>
+    <div>Open the tree in game. <b>Drag</b> to move the drawing and <b>scroll</b> to zoom it until the faint nodes sit on the game's nodes.
+      Fine control: hold <b>Shift</b> (very fine: <b>Alt</b>) while scrolling or dragging. <b>Arrow keys</b> nudge 1 px (Shift ¼ px, Alt 0.1 px), <b>+ / −</b> zoom in tiny steps.</div>
+    <div class="small">Faster: press <b class="hk-snap">Ctrl+Shift+S</b> to line it up from a screenshot. Tip: match two nodes far apart, such as your start and a far keystone. <b>Enter</b> or <b class="hk-align">Ctrl+Shift+A</b> locks it,
+      <b>R</b> resets.</div>
+  </div>
+  <script src="data/passive.js"></script>
+  <script src="data/atlas.js"></script>
+  <script src="overlay-tree.js"></script>
+</body>
+</html>
