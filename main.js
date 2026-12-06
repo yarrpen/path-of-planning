@@ -391,7 +391,7 @@ ipcMain.handle('overlay:save-capture', async () => {
   const base = path.join(dir, `path-of-pathing-snap-${stamp}`);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const info = { kind: ov.kind, modes: ov.modes, align: ov.align, shown, display: screen.getPrimaryDisplay(), version: app.getVersion() };
+    const info = { kind: ov.kind, modes: ov.modes, align: ov.align, zoom: ov.zoomInfo, shown, display: screen.getPrimaryDisplay(), version: app.getVersion() };
     fs.writeFileSync(base + '.txt', JSON.stringify(info, null, 1) + '\n\n' + logLines.join('\n'));
     if (!lastCapture) { shell.showItemInFolder(base + '.txt'); return { ok: true, file: base + '.txt (no screenshot yet: press Ctrl+Shift+S on the tree first)' }; }
     fs.writeFileSync(base + '.png', lastCapture.toPNG()); shell.showItemInFolder(base + '.png');

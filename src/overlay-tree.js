@@ -575,9 +575,28 @@
     // once the zoom step is known, the mouse maths is trusted over a quick
     // check that disagrees on the zoom: zoomed far out the check can latch
     // onto the wrong place, and that used to drag the drawing back
+    // ...unless the check is clearly sure of itself: then the learned zoom
+    // step (or zoom limit) is what's wrong. Two sure checks in a row that
+    // disagree make it start learning the zoom again, so a bad step learned
+    // earlier can't lock the drawing out of every correction.
     if (res.ok && cap && quiet && model && model.n >= 2 && cap.t) {
       const off = Math.abs(Math.log(res.scale / sf / cap.t.scale));
-      if (off > 0.04) { console.warn(`[overlay] check ignored: zoom ${(res.scale / sf).toFixed(4)} vs expected ${cap.t.scale.toFixed(4)}`); res.ok = false; }
+      if (off > 0.04) {
+        if ((res.confidence || 0) >= 14 && !model.manual) {
+          model.doubt = (model.doubt || 0) + 1;
+          console.warn(`[overlay] sure check disagrees on zoom: ${(res.scale / sf).toFixed(4)} vs expected ${cap.t.scale.toFixed(4)} (confidence ${res.confidence.toFixed(1)}, ${model.doubt} in a row)`);
+          if (model.doubt >= 2) {
+            console.warn('[overlay] relearning the zoom step and limits');
+            model.n = 0; model.min = null; model.max = null; model.far = null; model.doubt = 0; saveModel();
+          }
+        } else { console.warn(`[overlay] check ignored: zoom ${(res.scale / sf).toFixed(4)} vs expected ${cap.t.scale.toFixed(4)}`); res.ok = false; }
+      } else if (model.doubt) { model.doubt = 0; }
+    }
+    // a sure match past a remembered zoom limit means the limit was wrong
+    if (res.ok && model && (res.confidence || 0) >= 14 && !model.manual) {
+      const sc = res.scale / sf;
+      if (model.min && sc < model.min * 0.98) { model.min = sc; saveModel(); }
+      if (model.max && sc > model.max * 1.02) { model.max = sc; saveModel(); }
     }
     if (res.ok && cap) {
       const found = { scale: res.scale / sf, tx: res.tx / sf, ty: res.ty / sf };
