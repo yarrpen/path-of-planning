@@ -31,19 +31,19 @@ jobs:
       - name: Zip the app
         shell: pwsh
         run: |
-          $app = "dist/PoE Tree Planner-win32-x64"
+          $app = "dist/Path of Pathing-win32-x64"
           Get-ChildItem "$app/locales" | Where-Object { $_.Name -notin @('en-US.pak', 'en-GB.pak') } | Remove-Item
           Copy-Item README.md $app
-          Compress-Archive -Path $app -DestinationPath PoE-Tree-Planner-win-x64.zip -CompressionLevel Optimal
+          Compress-Archive -Path $app -DestinationPath Path-of-Pathing-win-x64.zip -CompressionLevel Optimal
       - name: Publish release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$(node -p "require('./package.json').version")-build.${{ github.run_number }}"
-          gh release create "$tag" PoE-Tree-Planner-win-x64.zip --target "${{ github.sha }}" --latest \
-            --title "PoE Tree Planner ($tag)" \
-            --notes "Windows x64 build of ${{ github.sha }}. Unzip and run \"PoE Tree Planner.exe\". SmartScreen may warn the first time: More info, then Run anyway."
+          gh release create "$tag" Path-of-Pathing-win-x64.zip --target "${{ github.sha }}" --latest \
+            --title "Path of Pathing ($tag)" \
+            --notes "Windows x64 build of ${{ github.sha }}. Unzip and run \"Path of Pathing.exe\". SmartScreen may warn the first time: More info, then Run anyway."
 
   site:
     runs-on: ubuntu-latest
@@ -57,11 +57,11 @@ jobs:
           node-version: 22
       - name: Build the site
         env:
-          DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/PoE-Tree-Planner-win-x64.zip
+          DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/latest/download/Path-of-Pathing-win-x64.zip
         run: |
           node scripts/build-html.js
           mkdir _site
-          cp dist/poe-tree-planner.html _site/index.html
+          cp dist/path-of-pathing.html _site/index.html
           if [ -f CNAME ]; then cp CNAME _site/; fi
       - uses: actions/upload-pages-artifact@v3
         with:

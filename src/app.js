@@ -1,4 +1,4 @@
-/* PoE Tree Planner: UI, rendering and state. */
+/* Path of Pathing: UI, rendering and state. */
 (function () {
   'use strict';
 
@@ -845,7 +845,7 @@
           a.href = URL.createObjectURL(zip); a.download = m.name;
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-          $('winStatus').textContent = `Saved ${m.name}. Unzip it and run "PoE Tree Planner.exe".`;
+          $('winStatus').textContent = `Saved ${m.name}. Unzip it and run "Path of Pathing.exe".`;
         } catch (e) {
           $('winStatus').textContent = `Download failed (${e.message}). Try again in a moment.`;
         }
