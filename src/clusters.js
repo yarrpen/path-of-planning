@@ -6,7 +6,12 @@
 // nodes are generic: "Notable", "Small passive", "Jewel socket".
 //
 // jewels: { [socketId]: { kind: 'regular'|'small'|'medium'|'large',
-//                         passives, notables, sockets, targets: [slot index] } }
+//                         passives, notables, sockets, targets: [slot index],
+//                         skill (enchant tag, e.g. affliction_fire_damage),
+//                         notableNames (the notables it has) } }
+// With a skill, small passives carry that enchant's stats and icon; named
+// notables take their real stats and sit in the slots the game gives them
+// (sorted by the game's notable order, filling the notable slots in order).
 (function (global) {
   'use strict';
 
@@ -25,14 +30,39 @@
     const T = data.cluster.sizes[KINDS.indexOf(kind)];
     return { min: T.min, max: T.max, maxSockets: kind === 'large' ? 3 : kind === 'medium' ? 1 : 0, maxNotables: T.notable.length };
   }
+  // The enchant types a jewel size can have, and the notables each can roll.
+  function typesOf(data, kind) { return (data.cluster && data.cluster.types && data.cluster.types[kind]) || []; }
+  function typeOf(data, kind, tag) { return typesOf(data, kind).find(t => t.tag === tag) || null; }
+  function notablesFor(data, kind, tag) {
+    const N = (data.cluster && data.cluster.notables) || {};
+    return Object.keys(N).filter(n => N[n].tags.includes(tag)).sort((a, b) => a.localeCompare(b));
+  }
+  // Enchant line(s) of an item ("Added Small Passive Skills grant: ...") -> type tag.
+  function typeFromGrants(data, kind, grants) {
+    const g = [].concat(grants || []).map(x => String(x).replace(/^Added Small Passive Skills grant:\s*/, '').trim().toLowerCase());
+    if (!g.length || !g[0]) return null;
+    const t = typesOf(data, kind).find(t => t.sd.some(x => g.includes(x.toLowerCase())));
+    return t ? t.tag : null;
+  }
+  // Unique small clusters: one keystone node and nothing else.
+  const keystoneOf = (data, j) => j && j.kind === 'small' && j.keystone && data.cluster && (data.cluster.keystones || {})[j.keystone] ? j.keystone : null;
   function normalise(data, j) {
     if (!j || j.kind === 'regular' || !KINDS.includes(j.kind)) return j;
+    if (keystoneOf(data, j)) {
+      return { kind: 'small', keystone: j.keystone, passives: 1, notables: 0, sockets: 0, label: j.label,
+        targets: Array.isArray(j.targets) ? j.targets.filter(i => i === 0) : [] };
+    }
     const L = limits(data, j.kind), D = DEFAULTS[j.kind];
     const out = Object.assign({}, j);
     out.passives = Math.max(L.min, Math.min(L.max, Math.round(Number(j.passives) || D.passives)));
     out.sockets = Math.max(0, Math.min(L.maxSockets, Math.round(Number.isFinite(+j.sockets) ? +j.sockets : D.sockets)));
     out.notables = Math.max(0, Math.min(L.maxNotables, out.passives - out.sockets, Math.round(Number.isFinite(+j.notables) ? +j.notables : D.notables)));
     out.targets = Array.isArray(j.targets) ? j.targets.slice() : [];
+    if (out.skill && data.cluster.types && !typeOf(data, j.kind, out.skill)) delete out.skill;
+    if (Array.isArray(j.notableNames)) {
+      const N = data.cluster.notables || {};
+      out.notableNames = [...new Set(j.notableNames)].filter(n => !data.cluster.notables || N[n]);
+    }
     return out;
   }
 
@@ -75,6 +105,13 @@
     if (sock.size === 2) id += sock.index << 6;
     else if (sock.size === 1) id += sock.index << 9;
     const nodeBase = id + (size << 4);
+    const ks = keystoneOf(data, j);
+    if (ks) {
+      const K = C.keystones[ks];
+      // PoB puts the keystone on orbit 0: the middle of the proxy group
+      const node = { index: 0, type: 'keystone', id: nodeBase, name: ks, sd: K.sd, ic: K.ic, a: 0, x: prox.x, y: prox.y };
+      return { socketId, kind: j.kind, size, id, nodes: [node], cx: prox.x, cy: prox.y, r: data.radii[1], loop: false, children: [] };
+    }
     const nodeCount = j.passives, socketCount = j.sockets, notableCount = j.notables;
     const smallCount = Math.max(0, nodeCount - socketCount - notableCount);
     const slots = new Map();
@@ -114,6 +151,17 @@
       n.name = n.type === 'jewel' ? `${['Small', 'Medium', 'Large'][C.sockets[n.socketId] ? C.sockets[n.socketId].size : 0]} jewel socket (cluster)`
         : n.type === 'notable' ? 'Cluster notable' : 'Cluster small passive';
     }
+    // real stats: the enchant on the small passives, named notables in the
+    // game's order on the notable slots
+    const type = j.skill ? typeOf(data, j.kind, j.skill) : null;
+    if (type) for (const n of nodes) if (n.type === 'normal') { n.name = type.name; n.sd = type.sd; n.ic = type.ic; }
+    const N = C.notables || {};
+    const named = (j.notableNames || []).filter(x => N[x]).sort((a, b) => N[a].sort - N[b].sort);
+    const nslots = nodes.filter(n => n.type === 'notable');
+    named.slice(0, nslots.length).forEach((name, k) => {
+      const n = nslots[k];
+      n.name = name; n.sd = N[name].sd; n.ic = N[name].ic; if (N[name].rem) n.rem = N[name].rem;
+    });
     return { socketId, kind: j.kind, size, id, nodes, cx: prox.x, cy: prox.y, r, loop: size > 0 && nodes.length > 2, children: [] };
   }
 
@@ -285,8 +333,9 @@
       });
       if (item && item.name) jewels[socket].label = item.name;
       if (item && item.notables.length) jewels[socket].notableNames = item.notables;
-      // the jewel's own enchant and notables, so a PoB code written later keeps them
-      if (item) jewels[socket].item = { kind, grants: item.grants, notables: item.notables };
+      if (item && item.keystone && kind === 'small') { jewels[socket].keystone = item.keystone; jewels[socket] = normalise(data, jewels[socket]); jewels[socket].label = item.name || undefined; continue; }
+      const skill = item && typeFromGrants(data, kind, item.grants);
+      if (skill) jewels[socket].skill = skill;
     }
     // allocated sockets inside clusters are plain tree ids: add their slots
     const idSet = new Set(ids);
@@ -327,7 +376,7 @@
     return out;
   }
 
-  const api = { essentialTargets, KINDS, DEFAULTS, allowedKinds, limits, normalise, expandAll, allocate, edgesOf, arcOf, stepsOf, fromPob };
+  const api = { typesOf, typeOf, notablesFor, typeFromGrants, essentialTargets, KINDS, DEFAULTS, allowedKinds, limits, normalise, expandAll, allocate, edgesOf, arcOf, stepsOf, fromPob };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.ClusterLib = api;
 })(typeof window !== 'undefined' ? window : globalThis);

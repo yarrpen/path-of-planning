@@ -123,6 +123,15 @@ input[type=search] { width: 100%; }
 .jwNums { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .jwNums label { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .jwNums input { width: 64px; }
+.jwBox { width: 440px; max-height: 92vh; overflow: auto; }
+.jwNums select { max-width: 250px; }
+.jwPickHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.jwNums .jwPickHead input { width: 150px; }
+.jwList { max-height: 210px; overflow: auto; border: 1px solid #2a2f3a; border-radius: 4px; padding: 4px 6px; }
+.jwNums .jwList label { display: flex; justify-content: flex-start; gap: 6px; align-items: flex-start; padding: 2px 0; }
+.jwNums .jwList input { width: auto; margin-top: 2px; }
+.jwList .jwStat { color: #9fb7ff; font-size: 11px; }
+.jwList .jwOff { opacity: .55; }
 
 #altBanner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 120px)); z-index: 20;
   background: var(--panel2); border: 1px solid var(--gold); border-radius: 10px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }

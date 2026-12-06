@@ -106,6 +106,38 @@ function convert(file, kind, version) {
   }
   const mechanics = kind === 'atlas' ? assignMechanics(out, keep) : undefined;
 
+  // Cluster jewel types (enchants) and the notables they can roll, from
+  // raw/cluster-types.json (scripts/extract-cluster-types.js). Notable stats
+  // and icons come from the tree's own group-less nodes.
+  let clusterTypes;
+  const clusterIcons = [];
+  if (kind === 'passive') {
+    const ct = JSON.parse(fs.readFileSync(path.join(ROOT, 'raw', 'cluster-types.json'), 'utf8'));
+    const free = new Map(Object.values(nodes).filter(n => n.group === undefined && n.name).map(n => [n.name, n]));
+    clusterTypes = { types: {}, notables: {}, keystones: {} };
+    // unique small clusters that add a keystone (Kitava's Teachings...)
+    for (const [name, tn] of free) if (tn.isKeystone) {
+      const o = { sd: tn.stats || [], ic: tn.icon };
+      clusterIcons.push(o);
+      clusterTypes.keystones[name] = o;
+    }
+    for (const [size, list] of Object.entries(ct.sizes)) {
+      clusterTypes.types[size] = list.map(t => {
+        const o = { tag: t.tag, name: t.name, sd: t.stats, enchant: t.enchant, ic: t.icon };
+        clusterIcons.push(o);
+        return o;
+      });
+    }
+    for (const [name, n] of Object.entries(ct.notables)) {
+      const tn = free.get(name);
+      if (!tn) continue;
+      const o = { sort: n.sort, tags: n.tags, sd: tn.stats || [], ic: tn.icon };
+      if (tn.reminderText) o.rem = tn.reminderText;
+      clusterIcons.push(o);
+      clusterTypes.notables[name] = o;
+    }
+  }
+
   // Sprite sheets (GGG's official art), at the largest zoom level. One sheet
   // pixel covers 1/zoom tree units. Only icons used by kept nodes are listed.
   const SHEETS = kind === 'passive'
@@ -115,6 +147,7 @@ function convert(file, kind, version) {
       'wormholeActive', 'wormholeInactive', 'mastery', 'frame'];
   const used = new Set();
   for (const o of out) { if (o.ic) used.add(o.ic); if (o.ica) used.add(o.ica); }
+  for (const o of clusterIcons) used.add(o.ic);
   const zoomKey = String(src.imageZoomLevels[src.imageZoomLevels.length - 1]);
   const sprites = { zoom: Number(zoomKey), sheets: {} };
   for (const key of SHEETS) {
@@ -135,6 +168,7 @@ function convert(file, kind, version) {
     if (o.ic !== undefined) o.ic = iconIndex.get(o.ic);
     if (o.ica !== undefined) o.ica = iconIndex.get(o.ica);
   }
+  for (const o of clusterIcons) o.ic = iconIndex.get(o.ic);
 
   // Cluster jewel layout. Every socket that takes cluster jewels (outer and
   // nested) has a proxy group: the jewel's nodes sit on that group's orbits.
@@ -151,6 +185,7 @@ function convert(file, kind, version) {
       ],
       skillsPerOrbit: constants.skillsPerOrbit,
       sockets: {}, proxies: {},
+      types: clusterTypes.types, notables: clusterTypes.notables, keystones: clusterTypes.keystones,
     };
     for (const [id, n] of Object.entries(nodes)) {
       const xj = n.expansionJewel;

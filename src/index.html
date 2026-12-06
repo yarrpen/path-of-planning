@@ -119,10 +119,16 @@
       <h3 id="jwTitle">What goes in this socket?</h3>
       <div id="jwKinds" class="jwKinds"></div>
       <div id="jwNums" class="jwNums">
+        <label>Type (its enchant) <select id="jwType"></select></label>
+        <div id="jwTypeStats" class="muted small"></div>
         <label>Passives (the "Adds N Passive Skills" line) <span id="jwPassRange" class="muted"></span> <input id="jwPassives" type="number"></label>
         <label>Notables <input id="jwNotables" type="number"></label>
         <label>Jewel sockets <input id="jwSockets" type="number"></label>
         <div id="jwSmall" class="muted small"></div>
+        <div class="jwPick">
+          <div class="jwPickHead"><span>Its notables <span id="jwPickCount" class="muted"></span></span><input id="jwNotableFilter" type="search" placeholder="Filter"></div>
+          <div id="jwNotableList" class="jwList"></div>
+        </div>
       </div>
       <div class="buttons"><button id="jwSave">Save</button><button id="jwRemove">Remove jewel</button><button id="jwCancel">Cancel</button></div>
     </div>

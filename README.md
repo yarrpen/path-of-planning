@@ -45,8 +45,13 @@ Rebuild it with `npm run build:html`.
 - **Cluster jewels**: clicking one of the six outer cluster sockets asks what
   goes in it: a regular jewel, or a small, medium or large cluster jewel with
   its number of passives ("Adds N Passive Skills"), notables and jewel
-  sockets. The jewel's nodes are drawn where the game puts them (generic
-  "Cluster notable", "Cluster small passive" and socket nodes). Click them to
+  sockets. Pick its type (the enchant: Fire Damage, Minion Damage... every
+  type the game has for that size) and tick its notables; the list shows the
+  notables that type can roll, with their stats. The nodes are drawn where the
+  game puts them, with their real names, stats and art (named notables take
+  the slots the game gives them). Small jewels also offer the keystone
+  uniques (Kitava's Teachings and the like). Without a type the nodes stay
+  generic. PoB imports fill in type and notables from the jewel items. Click them to
   target them; the cheapest way round the ring is counted in the points.
   Clicking a socket inside a cluster asks again (medium, small or regular).
   Edit or remove jewels under "Cluster jewels" in the side panel. The overlay

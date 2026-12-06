@@ -39,3 +39,15 @@ exp = CL.allocate(CL.expandAll(data, j));
 assert.strictEqual(exp.all.length, 2);
 assert.ok(exp.list[0].alloc.has(sock.index));
 console.log('clusters OK: large with notables', CL.allocate(CL.expandAll(data, { [outer]: Object.assign({}, j[outer]) })).list[0].cost, 'points');
+
+// types and named notables: Soul Cut from PoB's Generals test build
+assert.strictEqual(CL.typeFromGrants(data, 'large', ['12% increased Physical Damage']), 'affliction_physical_damage');
+assert.ok(CL.notablesFor(data, 'large', 'affliction_fire_damage').includes('Burning Bright'));
+const typed = CL.expandAll(data, { [outer]: { kind: 'large', passives: 8, notables: 3, sockets: 2, skill: 'affliction_physical_damage',
+  notableNames: ['Master the Fundamentals', 'Furious Assault', 'Iron Breaker'], targets: [] } }).list[0];
+assert.deepStrictEqual(typed.nodes.filter(n => n.type === 'notable').map(n => n.index + ':' + n.name), ['2:Iron Breaker', '6:Master the Fundamentals', '10:Furious Assault']);
+assert.ok(typed.nodes.filter(n => n.type === 'normal').every(n => n.name === 'Physical Damage' && n.sd[0] === '12% increased Physical Damage'));
+// a keystone unique: one node in the middle of the proxy group
+const ks = CL.expandAll(data, { [outer]: { kind: 'small', keystone: 'Disciple of Kitava', targets: [0] } }).list[0];
+assert.deepStrictEqual(ks.nodes.map(n => n.type + ':' + n.name), ['keystone:Disciple of Kitava']);
+console.log('clusters OK: types, named notables, keystone uniques');

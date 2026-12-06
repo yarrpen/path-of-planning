@@ -184,7 +184,8 @@
         passives: adds ? Number(adds[1]) : null,
         notables: lines.map(l => l.match(/^1 Added Passive Skill is (?!a Jewel Socket)(.+)$/)).filter(Boolean).map(x => x[1]),
         sockets: (() => { const m = lines.map(l => l.match(/^(\d+) Added Passive Skills? (?:are|is a) Jewel Sockets?$/)).find(Boolean); return m ? Number(m[1]) : (/^Large/.test(lines[baseAt]) ? 2 : /^Medium/.test(lines[baseAt]) ? 1 : 0); })(),
-        grants: (lines.map(l => l.match(/^Added Small Passive Skills grant: (.+)$/)).find(Boolean) || [])[1] || '',
+        keystone: (lines.map(l => l.match(/^Adds (?!\d+ Passive)(.+)$/)).find(Boolean) || [])[1] || null,
+        grants: lines.map(l => l.match(/^Added Small Passive Skills grant: (.+)$/)).filter(Boolean).map(x => x[1]),
       };
     };
     const sockets = {};
@@ -223,14 +224,18 @@
     medium: { grants: '15% increased Critical Strike Chance', notables: ['Precise Retaliation', 'Skullbreaker', 'Pressure Points', 'Overwhelming Malice'] },
     large: { grants: '12% increased Physical Damage', notables: ['Iron Breaker', 'Master the Fundamentals', 'Force Multiplier', 'Furious Assault', 'Grim Oath', 'Battle-Hardened'] },
   };
+  // j: { kind, passives, notables, sockets, label, enchant: [full enchant lines],
+  //      names: [notables] }; without enchant or names, stand-ins keep the shape.
+  const KEYSTONE_UNIQUES = { 'Lone Messenger': 'Calamitous Visions', "Veteran's Awareness": 'The Front Line', 'Secrets of Suffering': 'The Interrogation',
+    'Disciple of Kitava': "Kitava's Teachings", "Nature's Patience": 'Natural Affinity', 'Hollow Palm Technique': 'One With Nothing', 'Kineticism': 'The Siege' };
   function pobJewelText(j) {
+    if (j.keystone) return ['Rarity: UNIQUE', KEYSTONE_UNIQUES[j.keystone] || 'Planner Keystone Cluster', 'Small Cluster Jewel', 'Implicits: 0', 'Adds ' + j.keystone].join('\n');
     const fill = POB_FILL[j.kind];
-    const own = j.item && j.item.kind === j.kind ? j.item : null;
-    const names = [...new Set([...(own && own.notables || []), ...fill.notables])].slice(0, j.notables);
+    const names = [...new Set([...(j.names || []), ...(j.enchant ? [] : fill.notables)])].slice(0, j.notables);
     const base = j.kind[0].toUpperCase() + j.kind.slice(1) + ' Cluster Jewel';
     const imp = [`{crafted}Adds ${j.passives} Passive Skills`];
     if (j.sockets) imp.push(`{crafted}${j.sockets} Added Passive Skill${j.sockets > 1 ? 's are Jewel Sockets' : ' is a Jewel Socket'}`);
-    imp.push(`{crafted}Added Small Passive Skills grant: ${own && own.grants || fill.grants}`);
+    for (const line of (j.enchant && j.enchant.length ? j.enchant : ['Added Small Passive Skills grant: ' + fill.grants])) imp.push('{crafted}' + line);
     return ['Rarity: RARE', j.label || 'Planner Cluster', base, 'Item Level: 84', 'LevelReq: 54', `Implicits: ${imp.length}`, ...imp,
       ...names.map(n => `1 Added Passive Skill is ${n}`)].join('\n');
   }

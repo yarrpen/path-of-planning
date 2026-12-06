@@ -367,10 +367,11 @@
     for (const e of clusters.list) mark(e, allocated.has(idxOf(e.socketId)));
   }
   const clusterCost = () => clusters.list.reduce((a, e) => a + (e.live ? e.cost : 0), 0);
+  const typeName = j => { if (j.keystone) return ' ' + j.keystone; const t = j.skill && DATA.passive.cluster ? ClusterLib.typeOf(DATA.passive, j.kind, j.skill) : null; return t ? ' ' + t.name : ''; };
   const jewelSummary = j => !j ? 'Nothing chosen yet' : j.kind === 'regular' ? 'Regular jewel'
-    : `${j.label ? j.label + ': ' : ''}${j.kind[0].toUpperCase() + j.kind.slice(1)} cluster, ${j.passives} passives` +
+    : `${j.label ? j.label + ': ' : ''}${j.kind[0].toUpperCase() + j.kind.slice(1)}${typeName(j)} cluster, ${j.passives} passives` +
       ` (${j.notables} notable${j.notables === 1 ? '' : 's'}, ${j.sockets} socket${j.sockets === 1 ? '' : 's'}, ${Math.max(0, j.passives - j.notables - j.sockets)} small)`;
-  function clusterNodeRadius(n) { return n.type === 'notable' ? 44 : n.type === 'jewel' ? 36 : 26; }
+  function clusterNodeRadius(n) { return n.type === 'keystone' ? 62 : n.type === 'notable' ? 44 : n.type === 'jewel' ? 36 : 26; }
 
   function drawClusters(px) {
     if (!clusters.all.length) return;
@@ -400,14 +401,18 @@
         const r = Math.max(clusterNodeRadius(n), 2.5 * px);
         const isAlloc = e.live && e.alloc.has(n.index);
         ctx.globalAlpha = e.live ? 1 : 0.55;
-        ctx.beginPath();
-        if (n.type === 'jewel') ctx.rect(n.x - r * 0.8, n.y - r * 0.8, r * 1.6, r * 1.6);
-        else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = isAlloc ? '#e0b45c' : '#1d2129';
-        ctx.fill();
-        ctx.lineWidth = Math.max(n.type === 'normal' ? 6 : 10, 1 * px);
-        ctx.strokeStyle = isAlloc ? '#fff3cf' : TYPE_COLOR[n.type] || '#8b919d';
-        ctx.stroke();
+        // real art for typed jewels (enchant icon, named notables), plain shapes otherwise
+        const art = n.ic !== undefined && radiusOf(data, n) * view.scale >= 3.5 && drawSprites(data, n, isAlloc);
+        if (!art) {
+          ctx.beginPath();
+          if (n.type === 'jewel') ctx.rect(n.x - r * 0.8, n.y - r * 0.8, r * 1.6, r * 1.6);
+          else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+          ctx.fillStyle = isAlloc ? '#e0b45c' : '#1d2129';
+          ctx.fill();
+          ctx.lineWidth = Math.max(n.type === 'normal' ? 6 : 10, 1 * px);
+          ctx.strokeStyle = isAlloc ? '#fff3cf' : TYPE_COLOR[n.type] || '#8b919d';
+          ctx.stroke();
+        }
         ctx.globalAlpha = 1;
         if (targets.has(n.index)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
         if (n.id === hoverC) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
@@ -455,7 +460,12 @@
     const { e, n } = hit;
     const esc = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     let html = `<div class="tname">${esc(n.name)}</div><div class="ttype">${esc(jewelSummary(e.jewel))}</div>`;
-    if (n.type === 'notable' && e.jewel.notableNames) html += `<div class="trem">One of: ${esc(e.jewel.notableNames.join(', '))}</div>`;
+    for (const line of n.sd || []) html += `<div class="tstat">${esc(line)}</div>`;
+    for (const line of n.rem || []) html += `<div class="trem">${esc(line)}</div>`;
+    if (n.type === 'notable' && !n.sd) {
+      const names = e.jewel.notableNames && e.jewel.notableNames.length ? e.jewel.notableNames : null;
+      html += `<div class="trem">${names ? 'One of: ' + esc(names.join(', ')) : 'Pick its notables in the jewel dialog (click the socket)'}</div>`;
+    }
     if (n.type === 'jewel') html += `<div class="trem">${esc(jewelSummary((S().jewels || {})[n.socketId]))}</div>`;
     const isT = (e.jewel.targets || []).includes(n.index);
     html += `<div class="tstate">${isT ? 'Target (click to remove)' : e.live && e.alloc.has(n.index) ? 'On path (click to target)' : 'Click to target'}</div>`;
@@ -468,6 +478,8 @@
 
   // "What goes in this socket?" dialog
   let jewelDialogSocket = null;
+  let jewelDialogPicked = () => [];
+  const escHtml = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function openJewelDialog(socketId, fresh) {
     const data = T().data;
     const kinds = ClusterLib.allowedKinds(data, socketId);
@@ -484,6 +496,8 @@
     }
     const pick = cur && kinds.includes(cur.kind) ? cur.kind : kinds[kinds.length - 1];
     box.querySelector(`input[value="${pick}"]`).checked = true;
+    let chosen = new Set();
+    const N = data.cluster.notables || {};
     const fill = (k, from) => {
       if (k === 'regular') { $('jwNums').hidden = true; return; }
       $('jwNums').hidden = false;
@@ -493,13 +507,65 @@
       Object.assign($('jwSockets'), { min: 0, max: L.maxSockets, value: src.sockets });
       Object.assign($('jwNotables'), { min: 0, max: L.maxNotables, value: src.notables });
       $('jwPassRange').textContent = `(${L.min}-${L.max})`;
-      updateSmall();
+      const sel = $('jwType');
+      const KS = data.cluster.keystones || {};
+      sel.innerHTML = '<option value="">Not set</option>' + ClusterLib.typesOf(data, k)
+        .map(t => `<option value="${t.tag}">${escHtml(t.name)}</option>`).join('') +
+        (k === 'small' ? '<optgroup label="Unique: adds a keystone">' + Object.keys(KS).sort()
+          .map(n => `<option value="ks:${escHtml(n)}">${escHtml(n)}</option>`).join('') + '</optgroup>' : '');
+      sel.value = src.keystone && KS[src.keystone] ? 'ks:' + src.keystone : src.skill && ClusterLib.typeOf(data, k, src.skill) ? src.skill : '';
+      chosen = new Set((src.notableNames || []).filter(n => N[n]));
+      $('jwNotableFilter').value = '';
+      showType(); listNotables(); updateSmall();
     };
+    const showType = () => {
+      const v = $('jwType').value;
+      const ks = v.startsWith('ks:') ? (data.cluster.keystones || {})[v.slice(3)] : null;
+      for (const el of $('jwNums').querySelectorAll('label:not(:first-child), #jwSmall, .jwPick')) el.hidden = !!ks;
+      const t = ClusterLib.typeOf(data, kindNow(), v);
+      $('jwTypeStats').textContent = ks ? 'One keystone and nothing else: ' + ks.sd.join(' / ')
+        : t ? 'Small passives: ' + t.sd.join(', ') : 'Small passives show as generic until you pick a type.';
+      $('jwSave').disabled = ks ? false : $('jwSave').disabled;
+    };
+    const kindNow = () => box.querySelector('input:checked').value;
+    // the type's notables first (others greyed, for legacy or odd items), chosen ones on top
+    const listNotables = () => {
+      const k = kindNow(), tag = $('jwType').value;
+      if (tag.startsWith('ks:')) return;
+      const pool = new Set(tag ? ClusterLib.notablesFor(data, k, tag) : []);
+      const f = $('jwNotableFilter').value.trim().toLowerCase();
+      const all = Object.keys(N).filter(n => !f || n.toLowerCase().includes(f) || N[n].sd.some(x => x.toLowerCase().includes(f)));
+      const rank = n => chosen.has(n) ? 0 : pool.has(n) ? 1 : 2;
+      const list = all.filter(n => chosen.has(n) || pool.has(n) || f || !tag).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+      $('jwNotableList').innerHTML = list.map(n => `<label class="${tag && !pool.has(n) && !chosen.has(n) ? 'jwOff' : ''}"><input type="checkbox" value="${escHtml(n)}"${chosen.has(n) ? ' checked' : ''}>` +
+        `<span>${escHtml(n)}<div class="jwStat">${escHtml(N[n].sd.join(' / '))}</div></span></label>`).join('') ||
+        '<div class="muted small">No notables match.</div>';
+      $('jwPickCount').textContent = `(${chosen.size} picked${tag ? '' : ', pick a type to narrow the list'})`;
+    };
+    $('jwNotableList').onchange = ev => {
+      const name = ev.target.value;
+      const max = +$('jwNotables').max;
+      if (ev.target.checked) {
+        if (chosen.size >= max) { ev.target.checked = false; toast(`A ${kindNow()} cluster has at most ${max} notables`); return; }
+        chosen.add(name);
+      } else chosen.delete(name);
+      if (+$('jwNotables').value < chosen.size) $('jwNotables').value = chosen.size;
+      listNotables(); updateSmall();
+    };
+    $('jwNotableFilter').oninput = listNotables;
+    $('jwType').onchange = () => {
+      // notables the new type can't roll are unticked
+      const tag = $('jwType').value;
+      if (tag && !tag.startsWith('ks:')) { const pool = new Set(ClusterLib.notablesFor(data, kindNow(), tag)); for (const n of [...chosen]) if (!pool.has(n)) chosen.delete(n); }
+      showType(); listNotables(); updateSmall();
+    };
+    jewelDialogPicked = () => [...chosen];
     const updateSmall = () => {
       const p = +$('jwPassives').value, n = +$('jwNotables').value, k = +$('jwSockets').value;
       const small = p - n - k;
-      $('jwSmall').textContent = small >= 0 ? `${small} small passive${small === 1 ? '' : 's'}` : 'Too many notables and sockets for that many passives';
-      $('jwSave').disabled = small < 0;
+      $('jwSmall').textContent = n < chosen.size ? `You picked ${chosen.size} notables: raise Notables or untick some`
+        : small >= 0 ? `${small} small passive${small === 1 ? '' : 's'}` : 'Too many notables and sockets for that many passives';
+      $('jwSave').disabled = !$('jwType').value.startsWith('ks:') && (small < 0 || n < chosen.size);
     };
     box.onchange = () => fill(box.querySelector('input:checked').value, null);
     for (const id of ['jwPassives', 'jwNotables', 'jwSockets']) $(id).oninput = updateSmall;
@@ -525,8 +591,12 @@
     pushHistory();
     if (kind === 'regular') { dropJewel(socketId); st.jewels[socketId] = { kind: 'regular' }; }
     else {
-      const next = ClusterLib.normalise(data, { kind, passives: +$('jwPassives').value, notables: +$('jwNotables').value, sockets: +$('jwSockets').value });
-      const same = prev && prev.kind === next.kind && prev.passives === next.passives && prev.notables === next.notables && prev.sockets === next.sockets;
+      const next = ClusterLib.normalise(data, { kind, passives: +$('jwPassives').value, notables: +$('jwNotables').value, sockets: +$('jwSockets').value,
+        skill: $('jwType').value && !$('jwType').value.startsWith('ks:') ? $('jwType').value : undefined,
+        keystone: $('jwType').value.startsWith('ks:') ? $('jwType').value.slice(3) : undefined, notableNames: jewelDialogPicked() });
+      if (!next.skill) delete next.skill;
+      if (!next.notableNames || !next.notableNames.length) delete next.notableNames;
+      const same = prev && prev.kind === next.kind && prev.passives === next.passives && prev.notables === next.notables && prev.sockets === next.sockets && !prev.keystone === !next.keystone;
       if (same) next.targets = prev.targets || [];
       else {
         // new layout: nested jewels no longer fit, start with the notables as targets
@@ -1489,13 +1559,22 @@
     const clusterIds = [], jewels = {};
     for (const e of clusters.all) {
       if (!e.live) continue;
-      if (st.jewels && st.jewels[e.socketId]) jewels[e.socketId] = Object.assign({}, st.jewels[e.socketId], e.jewel);
+      if (st.jewels && st.jewels[e.socketId]) jewels[e.socketId] = pobJewel(data, e.jewel);
       for (const n of e.nodes) if (e.alloc.has(n.index)) (n.id >= 65536 ? clusterIds : nodes).push(n.id);
     }
     const have = new Set(nodes);
     const choices = Object.fromEntries(Object.entries(st.choices || {}).filter(([id]) => have.has(Number(id))));
     return { kind: state.kind, classIndex: state.kind === 'passive' ? st.classIndex : 0,
       nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices, jewels };
+  }
+  // A jewel as PoB item lines: its enchant and notables; notables it has but
+  // that weren't named are filled from what that enchant can roll.
+  function pobJewel(data, j) {
+    const type = j.skill ? ClusterLib.typeOf(data, j.kind, j.skill) : null;
+    const names = (j.notableNames || []).slice(0, j.notables);
+    if (type) for (const n of ClusterLib.notablesFor(data, j.kind, j.skill)) { if (names.length >= j.notables) break; if (!names.includes(n)) names.push(n); }
+    return { kind: j.kind, passives: j.passives, notables: j.notables, sockets: j.sockets, label: j.label,
+      enchant: type ? type.enchant : null, names, keystone: j.keystone };
   }
   const treeLink = () => TreeLink.encodeTreeLink(sharedTree());
   // Passive trees are shared as Path of Building codes. PoB has no atlas
