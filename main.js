@@ -19,9 +19,13 @@ const { pathToFileURL } = require('url');
 
 // The app was called "PoE Tree Planner" before: keep using its data folder
 // (saved plan, overlay lineups, hotkeys) when it exists.
+// Then briefly "Path of Pathing". Use whichever of the old folders exists.
 try {
-  const oldData = path.join(app.getPath('appData'), 'PoE Tree Planner');
-  if (fs.existsSync(oldData)) app.setPath('userData', oldData);
+  for (const name of ['Path of Pathing', 'PoE Tree Planner']) {
+    const oldData = path.join(app.getPath('appData'), name);
+    if (fs.existsSync(path.join(app.getPath('appData'), 'Path of Planning'))) break;
+    if (fs.existsSync(oldData)) { app.setPath('userData', oldData); break; }
+  }
 } catch (e) { /* first run */ }
 
 // The path layer runs its screenshot matcher in a Web Worker, which pages
@@ -106,7 +110,7 @@ function pushUpdate() {
 function createPlanner() {
   plannerWin = new BrowserWindow({
     width: 1500, height: 950, minWidth: 900, minHeight: 600,
-    backgroundColor: '#0c0e13', title: 'Path of Pathing',
+    backgroundColor: '#0c0e13', title: 'Path of Planning',
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   plannerWin.loadFile(path.join(__dirname, 'src', 'index.html'));
@@ -297,7 +301,7 @@ ipcMain.handle('pob:fetch', async (_e, url) => {
   try {
     const u = new URL(String(url));
     if (u.protocol !== 'https:' || !POB_HOSTS.includes(u.hostname)) return { ok: false, error: 'not a Path of Building share site' };
-    const res = await net.fetch(u.href, { headers: { 'User-Agent': 'Path-of-Pathing' } });
+    const res = await net.fetch(u.href, { headers: { 'User-Agent': 'Path-of-Planning' } });
     if (!res.ok) return { ok: false, error: `the site answered ${res.status}` };
     const text = await res.text();
     return { ok: true, text: text.slice(0, 5000000) };
@@ -388,7 +392,7 @@ ipcMain.handle('overlay:save-capture', async () => {
   const stamp = Date.now();
   let dir = app.getPath('desktop');
   if (!fs.existsSync(dir)) dir = app.getPath('downloads');
-  const base = path.join(dir, `path-of-pathing-snap-${stamp}`);
+  const base = path.join(dir, `path-of-planning-snap-${stamp}`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     const info = { kind: ov.kind, modes: ov.modes, align: ov.align, zoom: ov.zoomInfo, shown, display: screen.getPrimaryDisplay(), version: app.getVersion() };

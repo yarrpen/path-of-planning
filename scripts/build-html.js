@@ -1,6 +1,6 @@
 // Bundles the planner into one self-contained HTML file that runs in any
 // browser, with the tree data, styles and scripts inlined.
-// Usage: node scripts/build-html.js  ->  dist/path-of-pathing.html
+// Usage: node scripts/build-html.js  ->  dist/path-of-planning.html
 const fs = require('fs');
 const path = require('path');
 const src = f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
@@ -25,6 +25,6 @@ inline += `\n  <script>\n${safe(src('app.js'))}</script>`;
 html = html.replace(/<script src="data\/passive\.js"><\/script>[\s\S]*<script src="app\.js"><\/script>/, () => inline);
 if (/<script src=|href="style\.css"/.test(html)) throw new Error('unbundled reference left');
 fs.mkdirSync(path.join(__dirname, '..', 'dist'), { recursive: true });
-const out = path.join(__dirname, '..', 'dist', 'path-of-pathing.html');
+const out = path.join(__dirname, '..', 'dist', 'path-of-planning.html');
 fs.writeFileSync(out, html);
 console.log('wrote', out, (html.length / 1024).toFixed(0) + ' KB');

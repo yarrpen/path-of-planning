@@ -1,4 +1,4 @@
-# Path of Pathing (3.30 Covens)
+# Path of Planning (3.30 Covens)
 
 A Windows desktop planner for the Path of Exile 1 passive skill tree and atlas
 passive tree. Click the nodes you want and the app finds the path that reaches
@@ -6,15 +6,15 @@ all of them for the fewest points.
 
 ## Running it
 
-Download `Path-of-Pathing-win-x64.zip` from the
-[Releases page](https://github.com/yarrpen/path-of-pathing/releases/latest), unzip it anywhere, and run
-`Path of Pathing.exe`. No install is needed. The exe isn't code-signed, so
+Download `Path-of-Planning-win-x64.zip` from the
+[Releases page](https://github.com/yarrpen/path-of-planning/releases/latest), unzip it anywhere, and run
+`Path of Planning.exe`. No install is needed. The exe isn't code-signed, so
 Windows SmartScreen may warn the first time: click **More info**, then
 **Run anyway**.
 
 ## HTML version
 
-`path-of-pathing.html` is the same planner in one file. Open it in any
+`path-of-planning.html` is the same planner in one file. Open it in any
 browser (Chrome, Edge, Firefox); it works offline and needs nothing else.
 Rebuild it with `npm run build:html`.
 
@@ -127,7 +127,7 @@ back). Hide it with Ctrl+Shift+O when you're not on the tree.
 
 If snapping misses on your setup, press **Save last screenshot** in the
 planner. It saves the screenshot the app used, plus a short log
-(path-of-pathing-snap-*.png and .txt), to your desktop so you can share them.
+(path-of-planning-snap-*.png and .txt), to your desktop so you can share them.
 
 While lining up by hand: hold Shift for fine control (Alt for very fine) when
 scrolling or dragging; the arrow keys nudge by 1 px (Shift ¼ px, Alt 0.1 px),
@@ -215,7 +215,7 @@ Needs Node.js 20+.
 npm install
 npm start              # run in a window
 npm test               # solver checks
-npm run package:win    # builds dist/Path of Pathing-win32-x64/
+npm run package:win    # builds dist/Path of Planning-win32-x64/
 ```
 
 Packaging for Windows works from Windows, macOS or Linux.

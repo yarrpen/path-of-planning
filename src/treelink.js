@@ -252,7 +252,7 @@
     return '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding>\n' +
       `<Build level="100" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="None" mainSocketGroup="1" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
       '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1"/></Skills>\n' +
-      `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Pathing')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="0" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
+      `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Planning')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="0" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
       `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
       `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
       `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil"/>\n</Items>\n` +

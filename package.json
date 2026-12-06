@@ -1,6 +1,6 @@
 {
-  "name": "path-of-pathing",
-  "productName": "Path of Pathing",
+  "name": "path-of-planning",
+  "productName": "Path of Planning",
   "version": "1.0.0",
   "description": "Plan Path of Exile 3.30 passive and atlas trees with automatic minimum-point pathing",
   "main": "main.js",
@@ -9,7 +9,7 @@
     "start": "electron .",
     "data": "node scripts/build-data.js",
     "test": "node test/solver.test.js && node test/treelink.test.js && node test/clusters.test.js && node test/steps.test.js",
-    "package:win": "electron-packager . \"Path of Pathing\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/raw --ignore=^/dist --ignore=^/test --ignore=^/scripts --asar.unpack=**/*.node",
+    "package:win": "electron-packager . \"Path of Planning\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/raw --ignore=^/dist --ignore=^/test --ignore=^/scripts --asar.unpack=**/*.node",
     "build:html": "node scripts/build-html.js"
   },
   "devDependencies": {
