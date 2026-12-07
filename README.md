@@ -52,11 +52,19 @@ Rebuild it with `npm run build:html`.
   - **Skills**: socket groups like Path of Building's, with gem levels and
     quality. Gem names autocomplete.
   - Basic on purpose: ailments and damage over time, triggers, minions and
-    totems, curses, enemy resistances and conditional bonuses ("while
-    on low life", "if you've killed recently") aren't counted. Flasks and
+    totems and conditional bonuses ("while on low life", "if you've killed
+    recently") aren't counted. Flasks and
     tinctures count as active (their "during Effect" mods, scaled by flask
     effect); switch that off under Options. If an item or keystone stops a
-    damage type (Doryani's Prototype, Roiling Tempest...), the panel says so. "Not counted"
+    damage type (Doryani's Prototype, Roiling Tempest...), the panel says so.
+  - **Enemy**: hits are worked out against an enemy, by default a pinnacle
+    boss like Path of Building's (50% elemental / 30% chaos resistance, level
+    84, boss armour and evasion). Your curses (hexes up to your curse limit,
+    one mark), exposure, "Enemies have" mods and "resistance equal to yours"
+    change its resistances; penetration and "ignore resistance" apply to your
+    hits, and armour reduces physical hits. Resistances are capped at 75% and
+    floored at -200%. Options picks the enemy type, and "Minions summoned"
+    feeds mods that count your minions. "Not counted"
     lists every such line. Mod parsing, item bases and gem data come from
     Path of Building Community's data (MIT), so they're as current as PoB's.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.

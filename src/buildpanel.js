@@ -50,8 +50,8 @@
       treeLines: api.treeLines(anoints), items, jewels,
       skill: group ? { gems: group.gems, activeId: active && active.skillId } : null,
       groups: b.groups,
-      config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
-        multipliers: {}, conditions: {}, enemyConditions: {} },
+      config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, curses: cfg.curses !== false, exposure: cfg.exposure !== false, enemyType: cfg.enemy || 'Pinnacle', charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
+        multipliers: { SummonedMinion: cfg.minions || 0, NonVaalSummonedMinion: cfg.minions || 0, PermanentMinion: cfg.minions || 0 }, conditions: {}, enemyConditions: {} },
     });
   }
   // base attributes per class (the tree export's base_str etc.)
@@ -79,7 +79,7 @@
     sel.innerHTML = opts.length ? opts.map(o => `<option value="${o.gi}:${o.ai}"${b.main === o.gi && ((b.groups[o.gi].mainActive || 1) - 1) === o.ai ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
       : '<option value="">No skills yet: add them under Skills</option>';
     sel.disabled = !opts.length;
-    $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false;
+    $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false; $('cfgCurses').checked = b.config.curses !== false; $('cfgExposure').checked = b.config.exposure !== false; $('cfgEnemy').value = b.config.enemy || 'Pinnacle'; $('cfgMinions').value = b.config.minions || '';
     $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;
 
     try { last = calculate(); } catch (e) { last = null; console.error(e); }
@@ -93,14 +93,33 @@
     if (!sk) html += '<div class="muted small">Pick a main skill to see its damage.</div>';
     else if (sk.note) html += `<div class="muted small">${esc(sk.name)}: ${esc(sk.note)}</div>`;
     else {
-      html += row(esc(sk.name) + ' hit DPS', fmt(sk.dps), 'Average hit x hits per second x chance to hit. Enemy resistances, ailments and damage over time are not counted.');
-      html += row('Average hit', fmt(sk.averageHit), 'Including critical strikes');
+      html += row(esc(sk.name) + ' hit DPS', fmt(sk.dps), 'Average hit x hits per second x chance to hit, against the enemy below. Ailments and damage over time are not counted.');
+      html += row('Average hit', fmt(sk.averageHit), `Including critical strikes and the enemy's resistances and armour. Before the enemy: ${fmt(sk.rawAverageHit)}`);
       if (sk.blocked && sk.blocked.length) html += `<div class="cNote muted small">${esc((sk.blockedBy || []).join(', ') || 'An item')} stops your ${esc(sk.blocked.join(' and ').toLowerCase())} damage${sk.averageHit ? '' : '. Only damage converted to an allowed type counts, for example from a flask'}.</div>`;
       html += row(sk.type === 'attack' ? 'Attacks per second' : 'Casts per second', fmt(sk.speed, 2));
       html += row('Crit chance / multiplier', `${fmt(sk.critChance, 2)}% / ${fmt(sk.critMulti * 100)}%`);
-      if (sk.type === 'attack') html += row('Chance to hit', `${fmt(sk.hitChance)}%`, `Accuracy ${fmt(sk.accuracy)} against a level 83 monster`);
+      if (sk.type === 'attack') html += row('Chance to hit', `${fmt(sk.hitChance)}%`, `Accuracy ${fmt(sk.accuracy)} against the enemy's ${fmt(o.enemy && o.enemy.evasion)} evasion`);
       const types = Object.entries(sk.types || {}).map(([t, [a, c]]) => `${t} ${fmt(a)}-${fmt(c)}`).join(', ');
       if (types) html += `<div class="cNote muted small">${esc(types)}${sk.supports.length ? ' · with ' + esc(sk.supports.join(', ')) : ''}${sk.dualWield ? ' · dual wielding' : ''}</div>`;
+      const vs = Object.entries(sk.enemy || {}).map(([t, e]) => t === 'Physical'
+        ? `${t}: ${fmt(e.res)}% reduction`
+        : `${t}: ${fmt(e.res)}% resist${e.pen ? `, ${fmt(e.pen)}% pen` : ''}`);
+      if (vs.length) html += `<div class="cNote muted small" title="Damage multiplier per type: ${esc(Object.entries(sk.enemy).map(([t, e]) => t + ' x' + fmt(e.mult, 2)).join(', '))}">Against the enemy: ${esc(vs.join(' · '))}</div>`;
+    }
+    const en = o.enemy;
+    if (en) {
+      html += '<div class="cHead">Enemy</div>';
+      const er = t => `${fmt(en.resist[t])}%${en.equal[t] ? '*' : ''}`;
+      html += row(esc(en.label), `level ${en.level}`);
+      html += row('Resistances', `<span class="rFire">${er('Fire')}</span> / <span class="rCold">${er('Cold')}</span> / <span class="rLight">${er('Lightning')}</span> / <span class="rChaos">${er('Chaos')}</span>`,
+        'Fire / Cold / Lightning / Chaos, after your curses, exposure and "Enemies have" mods. Capped at 75%, floored at -200%.' + (Object.keys(en.equal).length ? ' * equal to yours.' : ''));
+      html += row('Armour / evasion', `${fmt(en.armour)} / ${fmt(en.evasion)}`);
+      const notes = [];
+      if (en.curses.length) notes.push('Cursed with ' + en.curses.join(', '));
+      const ex = Object.entries(en.exposure || {}).map(([t, v]) => `${t} ${fmt(v)}%`);
+      if (ex.length) notes.push('Exposure: ' + ex.join(', '));
+      if (Object.keys(en.equal).length) notes.push('* ' + Object.keys(en.equal).join(', ') + ' resistance equal to yours');
+      if (notes.length) html += `<div class="cNote muted small">${esc(notes.join(' · '))}</div>`;
     }
     html += '<div class="cHead">Defence</div>';
     html += row('Life', fmt(o.Life)) + row('Energy shield', fmt(o.EnergyShield)) + row('Mana', fmt(o.Mana));
@@ -248,9 +267,11 @@
       const [gi, ai] = e.target.value.split(':').map(Number);
       change(() => { const b = build(); b.main = gi; if (b.groups[gi]) b.groups[gi].mainActive = ai + 1; });
     };
-    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
+    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgCurses', 'curses'], ['cfgExposure', 'exposure'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
       $(id).onchange = e => change(() => { build().config[key] = e.target.checked; });
     }
+    $('cfgEnemy').onchange = e => change(() => { build().config.enemy = e.target.value; });
+    $('cfgMinions').onchange = e => change(() => { build().config.minions = Math.max(0, Math.min(200, Math.floor(Number(e.target.value) || 0))); });
     $('itemsBtn').onclick = () => openItems();
     $('skillsBtn').onclick = openSkills;
     $('itText').oninput = renderItemPreview;

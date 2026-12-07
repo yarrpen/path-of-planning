@@ -45,7 +45,22 @@ const constants = {
   character: misc.characterConstants,
   game: { SkillDamageBaseEffectiveness: misc.gameConstants.SkillDamageBaseEffectiveness, SkillDamageIncrementalEffectiveness: misc.gameConstants.SkillDamageIncrementalEffectiveness },
   monsterEvasion: misc.monsterEvasionTable, monsterAccuracy: misc.monsterAccuracyTable, monsterDamage: misc.monsterDamageTable,
+  monsterArmour: misc.monsterArmourTable,
+  monster: {
+    maxResist: misc.monsterConstants['base_maximum_all_resistances_%'],
+    maxPhysReduction: misc.monsterConstants['maximum_physical_damage_reduction_%'],
+  },
 };
+// boss armour/evasion: PoB averages every boss's multiplier (Modules/Data.lua)
+{
+  const bosses = require('./luadata').parse(fs.readFileSync(D('Bosses.lua'), 'utf8'), Object.assign({}, env, { globals: Object.assign({}, env.globals) })) || {};
+  let n = 0, nu = 0, ar = 0, ev = 0, uar = 0, uev = 0;
+  for (const b of Object.values(bosses)) {
+    n++; ar += b.armourMult || 0; ev += b.evasionMult || 0;
+    if (b.isUber) { nu++; uar += b.armourMult || 0; uev += b.evasionMult || 0; }
+  }
+  constants.boss = { pinnacleArmour: 100 + ar / n, pinnacleEvasion: 100 + ev / n, uberArmour: 100 + uar / nu, uberEvasion: 100 + uev / nu };
+}
 
 // ---------- item bases ----------
 const bases = {};

@@ -95,3 +95,24 @@ console.log('calc OK: mods, items, Fireball', o.skill.types.Fire.join('-'), 'con
   assert.strictEqual(run({ 'Weapon 1': w, 'Body Armour': dory, 'Flask 1': vink }, false).averageHit, 0, 'flasks off');
   console.log('flask tests ok');
 }
+
+// the enemy: base resistances, penetration, curses, exposure, equal to yours
+{
+  const fire = (config, extra = {}) => Calc.calculate(Object.assign({ level: 90, classIndex: 3, classAttr: [14, 14, 32], treeLines: [], items: {},
+    skill: { gems: [{ skillId: 'Fireball', level: 20, quality: 0 }] }, config }, extra)).output;
+  const none = fire({ enemyType: 'None' }).skill;
+  assert.ok(Math.abs(none.averageHit - none.rawAverageHit) < 0.01, 'no resist against a regular enemy');
+  const pin = fire({ enemyType: 'Pinnacle' });
+  assert.strictEqual(pin.enemy.resist.Fire, 50);
+  assert.ok(Math.abs(pin.skill.averageHit - pin.skill.rawAverageHit * 0.5) < 0.01, 'pinnacle boss: 50% fire resist');
+  const pen = fire({ enemyType: 'Pinnacle' }, { treeLines: [{ line: 'Damage Penetrates 10% Fire Resistance', src: 'test' }] }).skill;
+  assert.ok(Math.abs(pen.averageHit - pen.rawAverageHit * 0.6) < 0.01, 'penetration');
+  const cursed = fire({ enemyType: 'Pinnacle' }, { groups: [{ enabled: true, gems: [{ skillId: 'Flammability', level: 20, quality: 0, enabled: true }] }] });
+  assert.ok(cursed.enemy.resist.Fire < 50 && cursed.enemy.curses.length === 1, 'Flammability lowers fire resist');
+  const exp = fire({ enemyType: 'Pinnacle' }, { treeLines: [{ line: '10% chance to inflict Fire Exposure on Hit', src: 'test' }] });
+  assert.strictEqual(exp.enemy.resist.Fire, 40, 'exposure -10%');
+  const eq = fire({ enemyType: 'Pinnacle' }, { treeLines: [{ line: 'nearby Enemies have Lightning Resistance equal to yours', src: 'test' }] });
+  assert.strictEqual(eq.enemy.resist.Lightning, eq.LightningResist, 'equal to yours'); assert.ok(eq.enemy.equal.Lightning);
+  assert.strictEqual(fire({ enemyType: 'Pinnacle' }, { treeLines: [{ line: 'Enemies within 5 metres have -300% to Fire Resistance', src: 'test' }] }).enemy.resist.Fire, -200, 'floor');
+  console.log('enemy tests ok');
+}

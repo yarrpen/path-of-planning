@@ -33,7 +33,14 @@
     line = String(line).trim();
     if (lineCache.has(line)) return lineCache.get(line);
     let mods = null;
-    const tpl = G.templates[line.replace(NUM, '#')];
+    let tpl = G.templates[line.replace(NUM, '#')];
+    // older item text says "nearby Enemies" where the game now says
+    // "Enemies within # metres"
+    if (!tpl && /^nearby enemies /i.test(line)) {
+      const alt = parseLine(line.replace(/^nearby enemies /i, 'Enemies within 0 metres '));
+      lineCache.set(line, alt);
+      return alt;
+    }
     if (tpl) {
       const nums = (line.match(NUM) || []).map(Number);
       mods = JSON.parse(JSON.stringify(tpl.m));
@@ -576,11 +583,11 @@
     for (const r of ['Fire', 'Cold', 'Lightning']) {
       out[r + 'ResistMax'] = Math.min(90, db.sum('BASE', ctx0, r + 'ResistMax', 'ElementalResistMax'));
       out[r + 'ResistTotal'] = db.sum('BASE', ctx0, r + 'Resist', 'ElementalResist');
-      out[r + 'Resist'] = Math.min(out[r + 'ResistTotal'], out[r + 'ResistMax']);
+      out[r + 'Resist'] = Math.max(-200, Math.min(out[r + 'ResistTotal'], out[r + 'ResistMax']));
     }
     out.ChaosResistMax = Math.min(90, db.sum('BASE', ctx0, 'ChaosResistMax'));
     out.ChaosResistTotal = db.sum('BASE', ctx0, 'ChaosResist');
-    out.ChaosResist = ci ? 100 : Math.min(out.ChaosResistTotal, out.ChaosResistMax);
+    out.ChaosResist = ci ? 100 : Math.max(-200, Math.min(out.ChaosResistTotal, out.ChaosResistMax));
     out.BlockChanceMax = Math.min(90, db.sum('BASE', ctx0, 'BlockChanceMax'));
     out.BlockChance = Math.min(out.BlockChanceMax, Math.floor(db.sum('BASE', ctx0, 'BlockChance') * (1 + db.sum('INC', ctx0, 'BlockChance') / 100)));
     out.SpellBlockChanceMax = Math.min(90, db.sum('BASE', ctx0, 'SpellBlockChanceMax'));
@@ -602,7 +609,9 @@
     out.skill = null;
     const gems = ((input.skill && input.skill.gems) || []).filter(g => g.enabled !== false && G.skills[g.skillId]);
     const active = gems.find(g => !G.skills[g.skillId].sup && (input.skill.activeId ? g.skillId === input.skill.activeId : true));
-    if (active) out.skill = offence(active, gems.filter(g => G.skills[g.skillId].sup), { db, out, cfg, w1, w2, shield, classIndex: input.classIndex, notCounted });
+    const enemy = buildEnemy(db, cfg, out, input.groups || [], notCounted);
+    out.enemy = enemy.summary;
+    if (active) out.skill = offence(active, gems.filter(g => G.skills[g.skillId].sup), { db, out, cfg, w1, w2, shield, classIndex: input.classIndex, notCounted, enemy });
 
     return {
       output: out,
@@ -615,6 +624,114 @@
     if (evasion <= 0) return 100;
     const raw = accuracy / (accuracy + Math.pow(evasion / 5, 0.9)) * 125;
     return Math.max(5, Math.min(100, Math.round(raw)));
+  }
+
+  // ---------- the enemy ----------
+  // Follows PoB: a boss preset gives base resistances, level, armour and
+  // evasion; your items' "Enemies ... have" mods, your curses and exposure
+  // change them; "equal to yours" copies your resistance. Resistances are
+  // capped at the monster maximum (75%) and floored at -200%.
+  const BOSS_TYPES = ['None', 'Boss', 'Pinnacle', 'Uber'];
+  const ELEMENTS = ['Fire', 'Cold', 'Lightning'];
+  const fromPobMod = pm => {
+    const g = Object.keys(pm).filter(k => /^\d+$/.test(k)).map(k => pm[k]);
+    return { n: pm.name, t: pm.type, v: pm.value, f: pm.flags || 0, k: pm.keywordFlags || 0, g: g.length ? g : undefined };
+  };
+  function buildEnemy(db, cfg, out, groups, notCounted) {
+    const K = G.constants, boss = K.boss || {};
+    const type = BOSS_TYPES.includes(cfg.enemyType) ? cfg.enemyType : 'Pinnacle';
+    const P = {
+      None: { level: 83, ele: 0, chaos: 0, armour: 100, evasion: 100 },
+      Boss: { level: 83, ele: 40, chaos: 25, armour: 100, evasion: 100 },
+      Pinnacle: { level: 84, ele: 50, chaos: 30, armour: boss.pinnacleArmour || 150, evasion: boss.pinnacleEvasion || 125 },
+      Uber: { level: 85, ele: 50, chaos: 30, armour: boss.uberArmour || 125, evasion: boss.uberEvasion || 117 },
+    }[type];
+    const label = { None: 'Regular enemy', Boss: 'Standard boss', Pinnacle: 'Pinnacle boss', Uber: 'Uber pinnacle boss' }[type];
+    cfg.enemyLevel = P.level;
+    const econd = Object.assign({}, cfg.enemyConditions || {});
+    if (type !== 'None') econd.RareOrUnique = true;
+    if (type === 'Pinnacle' || type === 'Uber') econd.PinnacleBoss = true;
+    const ecfg = { conditions: econd, enemyConditions: {}, multipliers: {}, charges: {} };
+    const ectx = { flags: 0, keywordFlags: 0, config: ecfg, skipped: new Set() };
+    const pctx = { flags: 0, keywordFlags: 0, config: cfg, skipped: new Set() };
+    const edb = new ModDB();
+    for (const e of ELEMENTS) edb.add({ n: e + 'Resist', t: 'BASE', v: P.ele }, label);
+    edb.add({ n: 'ChaosResist', t: 'BASE', v: P.chaos }, label);
+    if (type === 'Uber') edb.add({ n: 'DamageTaken', t: 'MORE', v: -70 }, label);
+    const armourTable = K.monsterArmour || [], evTable = K.monsterEvasion || [];
+    edb.add({ n: 'Armour', t: 'BASE', v: Math.round((armourTable[P.level - 1] || 0) * P.armour / 100) }, label);
+    const evasion = Math.round((evTable[P.level - 1] || 0) * P.evasion / 100);
+    // "Enemies ... have" mods on your gear and tree
+    for (const m of db.mods) {
+      if (m.n !== 'EnemyModifier' || m.t !== 'LIST' || !m.v || !m.v.mod) continue;
+      const t = tagsMultiplier(m, pctx);
+      if (t.skip) { notCounted.set(m.src, ''); continue; }
+      edb.add(fromPobMod(m.v.mod), m.src);
+    }
+    // curses from enabled socket groups: hexes up to your curse limit, one mark
+    const curses = [];
+    if (cfg.curses !== false) {
+      let hexes = 1 + db.sum('BASE', pctx, 'EnemyCurseLimit'), marks = 1;
+      for (const grp of groups) {
+        if (grp.enabled === false) continue;
+        const sups = supportGems(grp).map(g => skillStats(g.skillId, g.level, g.quality)).filter(Boolean);
+        for (const g of activeGems(grp)) {
+          const sk = G.skills[g.skillId];
+          const ty = sk.ty || [];
+          if (!ty.includes('AppliesCurse')) continue;
+          const isMark = ty.includes('Mark');
+          if (isMark ? marks <= 0 : hexes <= 0) continue;
+          const st = skillStats(g.skillId, g.level, g.quality);
+          if (!st) continue;
+          const cdb = new ModDB();
+          cdb.mods = db.mods.slice();
+          cdb.addAll(st.mods, sk.name);
+          for (const x of sups) cdb.addAll(x.mods, x.skill.name);
+          const cctx = { flags: 0, keywordFlags: KF.Curse || 0, skillTypes: new Set(ty), skillName: sk.name, skillId: g.skillId, config: cfg, skipped: new Set() };
+          const effect = Math.max(0, (1 + (cdb.sum('INC', cctx, 'CurseEffect') + edb.sum('INC', ectx, 'CurseEffectOnSelf')) / 100) * cdb.more(cctx, 'CurseEffect') * edb.more(ectx, 'CurseEffectOnSelf'));
+          let any = false;
+          for (const m of st.mods) {
+            const ge = (m.g || []).find(t => t && t.type === 'GlobalEffect' && t.effectType === 'Curse');
+            if (!ge) continue;
+            const tags = m.g.filter(t => t !== ge);
+            const v = typeof m.v === 'number' && m.t !== 'FLAG' && !ge.unscalable ? m.v * effect : m.v;
+            edb.add(Object.assign({}, m, { g: tags.length ? tags : undefined, v }), sk.name);
+            any = true;
+          }
+          if (any) { curses.push(sk.name + (Math.abs(effect - 1) > 0.005 ? ` (${Math.round(effect * 100)}% effect)` : '')); if (isMark) marks--; else hexes--; }
+        }
+      }
+    }
+    // exposure: -10% while you can inflict it (PoB's "Is the enemy exposed")
+    const exposure = {};
+    for (const e of ELEMENTS) {
+      if (cfg.exposure !== false && db.sum('BASE', pctx, e + 'ExposureChance') > 0) edb.add({ n: e + 'Exposure', t: 'BASE', v: -10 }, 'Exposure you inflict');
+      let min = Infinity;
+      for (const m of edb.mods) if (m.n === e + 'Exposure' && m.t === 'BASE') { const v = valueOf(m, ectx); if (typeof v === 'number' && v < min) min = v; }
+      if (min === Infinity) continue;
+      min += db.sum('BASE', pctx, 'ExtraExposure', 'Extra' + e + 'Exposure');
+      min *= 1 + db.sum('INC', pctx, 'ExposureEffect', e + 'ExposureEffect') / 100;
+      edb.add({ n: e + 'Resist', t: 'BASE', v: min }, e + ' Exposure');
+      exposure[e] = min;
+    }
+    for (const l of ectx.skipped) notCounted.set(l, '');
+    // resistances
+    const maxRes = (K.monster && K.monster.maxResist) || 75;
+    const resist = {}, equal = {};
+    for (const t of [...ELEMENTS, 'Chaos']) {
+      const ov = edb.override(ectx, t + 'Resist');
+      let r;
+      if (typeof ov === 'number') r = ov;
+      else if (db.flag(pctx, 'Enemy' + t + 'ResistEqualToYours')) { r = out[t + 'Resist'] || 0; equal[t] = true; }
+      else {
+        const names = t === 'Chaos' ? [t + 'Resist'] : [t + 'Resist', 'ElementalResist'];
+        r = edb.sum('BASE', ectx, ...names) * Math.max(0, (1 + edb.sum('INC', ectx, ...names) / 100) * edb.more(ectx, ...names));
+      }
+      resist[t] = Math.max(-200, Math.min(maxRes, r));
+    }
+    const armour = Math.max(0, edb.calc(ectx, 'Armour'));
+    return { db: edb, ctx: ectx, resist, equal, armour, evasion, level: P.level, maxPhysReduction: (K.monster && K.monster.maxPhysReduction) || 75,
+      summary: { type, label, level: P.level, resist, equal, armour, evasion, curses, exposure } };
   }
 
   function offence(gem, supports, env) {
@@ -734,25 +851,57 @@
       }
       // crit
       const baseCrit = weapon ? weapon.CritChance : (act.extra.critChance || 0);
-      let crit = (baseCrit + skillDB.sum('BASE', ctx, 'CritChance')) * (1 + skillDB.sum('INC', ctx, 'CritChance') / 100) * skillDB.more(ctx, 'CritChance');
+      const E = env.enemy;
+      let crit = (baseCrit + skillDB.sum('BASE', ctx, 'CritChance') + E.db.sum('BASE', E.ctx, 'SelfCritChance')) * (1 + (skillDB.sum('INC', ctx, 'CritChance') + E.db.sum('INC', E.ctx, 'SelfCritChance')) / 100) * skillDB.more(ctx, 'CritChance') * E.db.more(E.ctx, 'SelfCritChance');
       if (skillDB.flag(ctx, 'NeverCrit')) crit = 0;
       crit = Math.max(0, Math.min(100, crit));
       const critOverride = skillDB.override(ctx, 'CritChance');
       if (typeof critOverride === 'number') crit = critOverride;
       r.critChance = crit;
-      r.critMulti = skillDB.flag(ctx, 'NoCritMultiplier') ? 1 : (100 + skillDB.sum('BASE', ctx, 'CritMultiplier')) / 100;
+      r.critMulti = skillDB.flag(ctx, 'NoCritMultiplier') ? 1
+        : 1 + Math.round((skillDB.sum('BASE', ctx, 'CritMultiplier') + E.db.sum('BASE', E.ctx, 'SelfCritMultiplier')) / 100 * (1 + E.db.sum('INC', E.ctx, 'SelfCritMultiplier') / 100) * 100) / 100;
       const critEffect = 1 - crit / 100 + crit / 100 * r.critMulti;
       // hit chance (attacks): accuracy vs a level 83 monster's evasion
       if (isAttack) {
         const acc = Math.round((skillDB.sum('BASE', ctx, 'Accuracy') + (weapon.Accuracy || 0)) * (1 + skillDB.sum('INC', ctx, 'Accuracy') / 100) * skillDB.more(ctx, 'Accuracy'));
-        const ev = G.constants.monsterEvasion[Math.min(cfg.enemyLevel, G.constants.monsterEvasion.length) - 1];
+        const ev = E.evasion;
         r.accuracy = acc;
         r.hitChance = skillDB.flag(ctx, 'CannotBeEvaded') || skillDB.flag(ctx0Of(ctx), 'CannotBeEvaded') ? 100 : hitChance(ev, acc);
       } else r.hitChance = 100;
       // double damage
       const dd = Math.min(100, skillDB.sum('BASE', ctx, 'DoubleDamageChance'));
       r.min = totMin; r.max = totMax;
-      r.averageHit = (totMin + totMax) / 2 * critEffect * (1 + dd / 100);
+      r.rawAverageHit = (totMin + totMax) / 2 * critEffect * (1 + dd / 100);
+      // the enemy: resistances minus penetration, damage taken, and armour
+      // against physical hits (worked out for crits and non-crits apart,
+      // since armour depends on the size of the hit)
+      const critCtx = Object.assign({}, ctx, { config: Object.assign({}, cfg, { conditions: Object.assign({}, cfg.conditions, { CriticalStrike: true }) }) });
+      const vsEnemy = (t, hit, c) => {
+        const ele = ELEMENTS.includes(t);
+        const names = ['DamageTaken', t + 'DamageTaken'].concat(ele ? ['ElementalDamageTaken'] : []);
+        let mult = (1 + E.db.sum('INC', E.ctx, ...names) / 100) * E.db.more(E.ctx, ...names);
+        if (t === 'Physical') {
+          if (skillDB.flag(c, 'IgnoreEnemyPhysicalDamageReduction')) return { mult, res: 0 };
+          const ar = E.armour ? E.armour / (E.armour + 5 * hit) * 100 : 0;
+          const dr = Math.max(0, Math.min(E.maxPhysReduction, E.db.sum('BASE', E.ctx, 'PhysicalDamageReduction') + skillDB.sum('BASE', c, 'EnemyPhysicalDamageReduction') + ar));
+          return { mult: mult * (1 - dr / 100), res: dr };
+        }
+        const ignore = skillDB.flag(c, 'Ignore' + t + 'Resistance', ...(ele ? ['IgnoreElementalResistances'] : [])) ? 1
+          : Math.min(1, Math.max(0, skillDB.sum('BASE', c, 'ChanceToIgnore' + t + 'Resistance', ...(ele ? ['ChanceToIgnoreElementalResistances'] : [])) / 100));
+        const pen = ele ? skillDB.sum('BASE', c, t + 'Penetration', 'ElementalPenetration') : t === 'Chaos' ? skillDB.sum('BASE', c, 'ChaosPenetration') : 0;
+        const res = E.resist[t] || 0;
+        const effRes = (res - pen) * (1 - ignore);
+        return { mult: mult * (1 - effRes / 100), res, pen, effRes };
+      };
+      let avgHit = 0;
+      r.enemy = {};
+      for (const [t, [a, b]] of Object.entries(r.types)) {
+        const avg = (a + b) / 2;
+        const n = vsEnemy(t, avg, ctx), cr = vsEnemy(t, avg * r.critMulti, critCtx);
+        avgHit += avg * (1 - crit / 100) * n.mult + avg * r.critMulti * crit / 100 * cr.mult;
+        r.enemy[t] = { res: n.res, pen: n.pen, effRes: n.effRes, mult: crit >= 100 ? cr.mult : n.mult };
+      }
+      r.averageHit = avgHit * (1 + dd / 100);
       r.dps = r.averageHit * r.speed * r.hitChance / 100;
       for (const l of skipped) notCounted.set(l, '');
       results.push(r);
