@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   toggleStep: id => ipcRenderer.send('overlay:step', id),
   allocateNode: id => ipcRenderer.send('overlay:node', id),
   fetchPob: url => ipcRenderer.invoke('pob:fetch', url),
+  gvLookup: (seed, ids) => ipcRenderer.invoke('gv:lookup', seed, ids),
   setMoveMode: on => ipcRenderer.send('overlay:move', on),
   status: () => ipcRenderer.invoke('overlay:status'),
   align: () => ipcRenderer.send('overlay:align-mode'),

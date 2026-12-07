@@ -566,13 +566,25 @@
         if (it.armour.BlockChance && slot === 'Weapon 2') db.add({ n: 'BlockChance', t: 'BASE', v: it.armour.BlockChance, src: it.name || it.base });
       }
     }
+    // The Adorned: "#% increased Effect of Jewel Socket Passive Skills
+    // containing Corrupted Magic Jewels" scales those jewels' mods (PoB:
+    // value x (1 + #/100), fractions dropped)
+    let adorned = 0;
+    for (const j of input.jewels || []) for (const e of [...(j.implicits || []), ...(j.explicits || [])]) {
+      const am = /^(\d+)% increased Effect of Jewel Socket Passive Skills containing Corrupted Magic Jewels/i.exec(e.line);
+      if (am) adorned = Math.max(adorned, Number(am[1]));
+    }
     for (const j of input.jewels || []) {
-      for (const m of j.global || j.mods || []) db.add(m, j.name || j.base);
+      const sc = adorned && j.corrupted && j.rarity === 'MAGIC' ? 1 + adorned / 100 : 1;
+      for (const m of j.global || j.mods || []) db.add(sc !== 1 && typeof m.v === 'number' && m.t !== 'FLAG' ? Object.assign({}, m, { v: Math.trunc(Math.round(m.v * sc * 100) / 100) }) : m, (j.name || j.base) + (sc !== 1 ? ' (The Adorned)' : ''));
       for (const l of j.unknown || []) {
         // radius effects the tree side already applied
+        if (/^Requires Class \w+$|^Allocates .+ if you have the matching modifier on Forbidden (Flesh|Flame)$|^\d+% increased Effect of Jewel Socket Passive Skills containing Corrupted Magic Jewels$/i.test(l)) continue;
         if (/^(Allocated Small Passive Skills in Radius grant nothing|Grants all bonuses of Unallocated Small Passive Skills in Radius|Historic|You have Consecrated Ground around you while|stationary if Strength is your highest Attribute)$/i.test(l)) continue;
         if (/^Passives in radius are Conquered by|^Bathed in the blood|^Commanded leadership|^Denoted service|^Carved to glorify|^Commissioned \d+ coins|^Remembrancing/i.test(l)) {
-          notCounted.set((j.name || 'Timeless jewel') + ': changed small and notable passives in radius (keystone swap is counted)', '');
+          // Glorious Vanity is applied on the tree side (keystone + Vaal stats);
+          // the other timeless jewels only get their keystone swap
+          if (!/Glorious Vanity/i.test(j.name || '')) notCounted.set((j.name || 'Timeless jewel') + ': changed small and notable passives in radius (keystone swap is counted)', '');
           continue;
         }
         unknown.set(l, j.name || j.base);
@@ -1271,6 +1283,7 @@
         const res = t === 'Physical' ? Math.max(0, Math.min(E.maxPhysReduction, E.db.sum('BASE', E.ctx, 'PhysicalDamageReduction'))) : dotResist(E, t);
         const eff = (1 - res / 100) * (1 + E.db.sum('INC', E.ctx, ...tn) / 100) * E.db.more(E.ctx, ...tn);
         dots[t] = { base: b, dps: b * inc * more * mult * eff, res, inc, more, mult };
+        if (cfg.debugDot) dots[t].why = skillDB.mods.filter(m => [...names, 'DotMultiplier', t + 'DotMultiplier'].includes(m.n) && m.t !== 'FLAG' && m.t !== 'LIST' && matches(m, c)).map(m => [m.n, m.t, valueOf(m, c), m.src]).filter(x => x[2]);
         total += dots[t].dps;
         for (const l of c.skipped) notCounted.set(l, '');
       }

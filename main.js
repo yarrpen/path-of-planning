@@ -307,6 +307,32 @@ ipcMain.handle('pob:fetch', async (_e, url) => {
     return { ok: true, text: text.slice(0, 5000000) };
   } catch (e) { return { ok: false, error: e.message }; }
 });
+// Glorious Vanity lookup table (PoB's, ~22 MB): downloaded once when a build
+// has the jewel, kept in the data folder, read here; the page gets only the
+// few bytes per node it asks for.
+let gvReader = null;
+ipcMain.handle('gv:lookup', async (_e, seed, ids) => {
+  try {
+    if (!gvReader) {
+      require('./src/data/game.js');
+      const T = require('./src/timeless.js');
+      const gv = globalThis.GAME_DATA.timeless.gv;
+      const cache = path.join(app.getPath('userData'), 'GloriousVanity.bin');
+      let raw;
+      if (fs.existsSync(cache)) raw = fs.readFileSync(cache);
+      else {
+        const parts = [];
+        for (const u of T.urls()) { const r = await net.fetch(u); if (!r.ok) throw new Error('download failed: ' + r.status); parts.push(Buffer.from(await r.arrayBuffer())); }
+        raw = require('zlib').inflateSync(Buffer.concat(parts));
+        fs.writeFileSync(cache, raw);
+      }
+      gvReader = T.reader(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), gv);
+    }
+    const result = {};
+    for (const id of ids || []) result[id] = gvReader(Number(seed), Number(id));
+    return { ok: true, result };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.on('overlay:snap', () => { if (!shown) toggleOverlay(true); setTimeout(() => snap('locate'), 150); });
 
 // ---------- snapping: one screenshot, matched in the path layer ----------

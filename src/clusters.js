@@ -54,7 +54,8 @@
     }
     const L = limits(data, j.kind), D = DEFAULTS[j.kind];
     const out = Object.assign({}, j);
-    out.passives = Math.max(L.min, Math.min(L.max, Math.round(Number(j.passives) || D.passives)));
+    // Voices: sockets + "small passives which grant nothing", below the usual minimum
+    out.passives = Math.max(j.nothing !== undefined ? 1 : L.min, Math.min(L.max, Math.round(Number(j.passives) || D.passives)));
     out.sockets = Math.max(0, Math.min(L.maxSockets, Math.round(Number.isFinite(+j.sockets) ? +j.sockets : D.sockets)));
     out.notables = Math.max(0, Math.min(L.maxNotables, out.passives - out.sockets, Math.round(Number.isFinite(+j.notables) ? +j.notables : D.notables)));
     out.targets = Array.isArray(j.targets) ? j.targets.slice() : [];
@@ -329,6 +330,7 @@
         passives: item && item.passives ? item.passives : sub.slots.length,
         notables: item ? item.notables.length : D.notables,
         sockets: item && item.sockets !== undefined ? item.sockets : D.sockets,
+        nothing: item && item.nothing !== undefined ? item.nothing : undefined,
         targets: sub.slots.slice(),
       });
       if (item && item.name) jewels[socket].label = item.name;

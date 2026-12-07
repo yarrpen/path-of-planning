@@ -1381,8 +1381,20 @@
   // conqueror's keystone (PoB's LegionPassives); Unnatural Instinct-style
   // jewels drop allocated small passives and grant unallocated ones.
   const JEWEL_RADIUS = { small: 960, medium: 1440, large: 1800, 'very large': 2400, massive: 2880 };
+  // Glorious Vanity's Vaal stats, fetched on demand: "seed:nodeId" -> bytes
+  const gvCache = new Map();
+  let gvState = { busy: false, error: null };
+  function gvFetch(seed, ids) {
+    if (gvState.busy || !window.Timeless || !(window.GAME_DATA || {}).timeless) return;
+    gvState = { busy: true, error: null };
+    Timeless.lookup(GAME_DATA.timeless.gv, seed, ids).then(res => {
+      for (const id of ids) gvCache.set(seed + ':' + id, res[id] || []);
+      gvState = { busy: false, error: null };
+    }, e => { gvState = { busy: false, error: e.message || String(e) }; })
+      .then(() => { if (window.BuildPanel) BuildPanel.update(); });
+  }
   function radiusEffects(data, radiusJewels) {
-    const fx = { drop: new Set(), add: [], swap: new Map() };
+    const fx = { drop: new Set(), add: [], swap: new Map(), notes: [] };
     const TL = (window.GAME_DATA || {}).timeless || { conquerors: {}, keystones: {} };
     for (const [sid, text] of Object.entries(radiusJewels || {})) {
       if (!text) continue;
@@ -1396,6 +1408,19 @@
       const r = JEWEL_RADIUS[(rm ? rm[1] : conq ? 'large' : ui || dropAlloc ? 'small' : '').toLowerCase()];
       if (!r || !(conq || ui || dropAlloc)) continue;
       const ks = conq && TL.keystones[TL.conquerors[conq[1].toLowerCase()]];
+      const gvSeed = conq && /Glorious Vanity|Conquered by the Vaal/i.test(text) && TL.gv ? Number((/blood of (\d+)/i.exec(text) || [])[1]) : 0;
+      const gvMissing = [];
+      data.nodes.forEach((n, i) => {
+        if (gvSeed && allocated.has(i) && !n.asc && (n.type === 'normal' || n.type === 'notable') && n.x !== undefined && Math.hypot(n.x - sock.x, n.y - sock.y) <= r) {
+          const b = gvCache.get(gvSeed + ':' + n.id);
+          if (b === undefined) gvMissing.push(n.id);
+          else { const v = Timeless.nodeLines(TL.gv, b, n.type === 'notable'); if (v) fx.swap.set(i, { name: v.name, s: v.sd, why: n.name, kind: 'Glorious Vanity' }); }
+        }
+      });
+      if (gvMissing.length) {
+        if (gvState.error) fx.notes.push({ line: 'Vaal stats on passives in radius (could not download PoB\'s table: ' + gvState.error + ')', src: 'Glorious Vanity' });
+        else { fx.notes.push({ line: 'Vaal stats on passives in radius: downloading PoB\'s lookup table (22 MB, once)...', src: 'Glorious Vanity' }); gvFetch(gvSeed, gvMissing); }
+      }
       data.nodes.forEach((n, i) => {
         if (n.asc || n.x === undefined || Math.hypot(n.x - sock.x, n.y - sock.y) > r) return;
         const on = allocated.has(i);
@@ -1414,6 +1439,7 @@
     const taken = new Set();
     const fx = radiusEffects(data, radiusJewels);
     for (const n of fx.add) for (const l of n.s) out.push({ line: l, src: n.name + ' (from jewel radius)' });
+    for (const x of fx.notes) out.push(x);
     for (const i of allocated) {
       if (i === root) continue;
       const n = data.nodes[i];
@@ -1421,7 +1447,7 @@
       taken.add(n.name);
       if (fx.drop.has(i)) continue;
       const sw = fx.swap.get(i);
-      if (sw) { for (const l of sw.s) out.push({ line: l, src: sw.name + ' (timeless jewel, replaces ' + sw.why + ')' }); continue; }
+      if (sw) { for (const l of sw.s) out.push({ line: l, src: sw.name + ' (' + (sw.kind || 'timeless jewel') + ', replaces ' + sw.why + ')' }); continue; }
       for (const l of n.s) out.push({ line: l, src: n.name });
       if (n.choices) {
         const c = st.choices[n.id] !== undefined && n.choices.find(c => c.id === st.choices[n.id]);
@@ -1431,6 +1457,19 @@
     for (const e of clusters.all) {
       if (!e.live) continue;
       for (const n of e.nodes) if (e.alloc.has(n.index) && n.sd) for (const l of n.sd) out.push({ line: l, src: n.name || 'Cluster jewel' });
+    }
+    // Forbidden Flesh + Forbidden Flame naming the same ascendancy notable
+    // (and your class) allocate it
+    {
+      const on = new Set(jewelSockets().map(x => String(x.id)));
+      const pick = re => Object.entries(radiusJewels || {}).filter(([id, t]) => on.has(String(id)) && t && re.test(t))
+        .map(([, t]) => ({ name: (/Allocates (.+?) if you have the matching modifier on Forbidden/i.exec(t) || [])[1], cls: (/Requires Class (\w+)/i.exec(t) || [])[1] }));
+      const flesh = pick(/Forbidden Flesh/), flame = pick(/Forbidden Flame/);
+      const cls = data.classes[S().classIndex];
+      for (const a of flesh) if (a.name && (!a.cls || a.cls === cls) && flame.some(b => b.name === a.name && (!b.cls || b.cls === cls)) && !taken.has(a.name)) {
+        const n = data.nodes.find(x => x.asc && x.name === a.name);
+        if (n) { taken.add(n.name); for (const l of n.s) out.push({ line: l, src: n.name + ' (Forbidden Flesh and Flame)' }); }
+      }
     }
     for (const name of anoints || []) {
       if (taken.has(name)) continue;
@@ -1443,7 +1482,17 @@
   function jewelSockets() {
     if (state.kind !== 'passive') return [];
     const data = T().data;
-    return [...allocated].map(i => data.nodes[i]).filter(n => n.type === 'jewel').map(n => ({ id: n.id, name: n.name, cluster: !!(data.cluster && data.cluster.sockets[n.id] && (S().jewels || {})[n.id]) }));
+    const out = [...allocated].map(i => data.nodes[i]).filter(n => n.type === 'jewel').map(n => ({ id: n.id, name: n.name, cluster: !!(data.cluster && data.cluster.sockets[n.id] && (S().jewels || {})[n.id]) }));
+    // sockets on cluster jewels (Voices, large/medium clusters) that are allocated
+    const seen = new Set(out.map(x => String(x.id)));
+    for (const e of clusters.all) {
+      if (!e.live) continue;
+      for (const n of e.nodes) if (n.type === 'jewel' && n.socketId !== undefined && e.alloc.has(n.index) && !seen.has(String(n.socketId))) {
+        seen.add(String(n.socketId));
+        out.push({ id: n.socketId, name: n.name, cluster: !!(S().jewels || {})[n.socketId] });
+      }
+    }
+    return out;
   }
   // ---------- actions ----------
   function toggleTarget(i) {

@@ -181,12 +181,16 @@
       const rarity = (lines.find(l => /^Rarity:/.test(l)) || '').replace('Rarity:', '').trim();
       const name = baseAt >= 2 && rarity !== 'NORMAL' && rarity !== 'MAGIC' ? lines[baseAt - 1] : '';
       const adds = lines.map(l => l.match(/^Adds (\d+) Passive Skills/)).find(Boolean);
+      // Voices: "Adds 3 Jewel Socket Passive Skills" + "Adds 3 Small Passive Skills which grant nothing"
+      const voiceSockets = lines.map(l => l.match(/^Adds (\d+) Jewel Socket Passive Skills?$/)).find(Boolean);
+      const nothing = lines.map(l => l.match(/^Adds (\d+) Small Passive Skills? which grant nothing$/)).find(Boolean);
       return {
         size: SIZES.indexOf(lines[baseAt].split(' ')[0]), base: lines[baseAt], name: name === 'New Item' ? '' : name,
-        passives: adds ? Number(adds[1]) : null,
+        passives: adds ? Number(adds[1]) : voiceSockets ? Number(voiceSockets[1]) + (nothing ? Number(nothing[1]) : 0) : null,
+        nothing: nothing ? Number(nothing[1]) : undefined,
         notables: lines.map(l => l.match(/^1 Added Passive Skill is (?!a Jewel Socket)(.+)$/)).filter(Boolean).map(x => x[1]),
-        sockets: (() => { const m = lines.map(l => l.match(/^(\d+) Added Passive Skills? (?:are|is a) Jewel Sockets?$/)).find(Boolean); return m ? Number(m[1]) : (/^Large/.test(lines[baseAt]) ? 2 : /^Medium/.test(lines[baseAt]) ? 1 : 0); })(),
-        keystone: (lines.map(l => l.match(/^Adds (?!\d+ Passive)(.+)$/)).find(Boolean) || [])[1] || null,
+        sockets: voiceSockets ? Number(voiceSockets[1]) : (() => { const m = lines.map(l => l.match(/^(\d+) Added Passive Skills? (?:are|is a) Jewel Sockets?$/)).find(Boolean); return m ? Number(m[1]) : (/^Large/.test(lines[baseAt]) ? 2 : /^Medium/.test(lines[baseAt]) ? 1 : 0); })(),
+        keystone: (lines.map(l => l.match(/^Adds (?!\d+ (?:Passive|Jewel Socket|Small Passive))(.+)$/)).find(Boolean) || [])[1] || null,
         grants: lines.map(l => l.match(/^Added Small Passive Skills grant: (.+)$/)).filter(Boolean).map(x => x[1]),
       };
     };

@@ -270,6 +270,21 @@ const timeless = { conquerors: {}, keystones: {} };
 {
   const lp = load(D('TimelessJewelData/LegionPassives.lua'), []);
   for (const n of Object.values(lp.nodes || {})) if (n && /_keystone_/.test(n.id || '')) timeless.keystones[n.id] = { name: n.dn, sd: Object.values(n.sd || {}) };
+  // Glorious Vanity: what its lookup table's ids mean (PoB's LegionPassives
+  // nodes and additions, in order) and where each tree node sits in the
+  // table (NodeIndexMapping.lua). The table itself (~50 MB) is fetched from
+  // PoB's repository only when a build has the jewel.
+  const arr = o => Object.keys(o || {}).map(Number).sort((a, b) => a - b).map(k => o[k]);
+  const stat = n => { const st = {}; for (const [k, v] of Object.entries(n.stats || {})) st[k] = [v.min, v.max, v.fmt, v.index]; return { dn: n.dn, sd: arr(n.sd), ss: arr(n.sortedStats), st }; };
+  const map = fs.readFileSync(path.join(POB, 'Data', 'TimelessJewelData', 'NodeIndexMapping.lua'), 'utf8');
+  const idx = {}, l2g = {};
+  for (const m of map.matchAll(/^nodeIDList\[(\d+)\] = \{ index = (\d+), size = (\d+) \}/gm)) idx[m[1]] = [+m[2], +m[3]];
+  for (const m of map.matchAll(/^nodeIDList\["localIdToGlobalId"\]\[1\]\[(\d+)\] = (\d+)/gm)) l2g[m[1]] = +m[2];
+  timeless.gv = {
+    size: +/nodeIDList\["size"\] = (\d+)/.exec(map)[1], seedMin: 100, seedMax: 8000, additionsCount: 337, idx, l2g,
+    nodes: arr(lp.nodes).map(n => n && /^vaal_/.test(n.id || '') ? stat(n) : 0),
+    adds: arr(lp.additions).map(stat),
+  };
   const mp = fs.readFileSync(path.join(POB, 'Modules', 'ModParser.lua'), 'utf8');
   for (const m of mp.matchAll(/\["(\w+)"\]\s*=\s*\{\s*id = "?(\w+)"?, type = "(\w+)" \}/g)) timeless.conquerors[m[1]] = m[3] + '_keystone_' + m[2];
 }

@@ -61,8 +61,11 @@ Rebuild it with `npm run build:html`.
     "Socketed Gems are Supported by..." on the main skill's item, flask base
     buffs (Quicksilver, Ruby...), Tasalio-style resistance sharing, Kalandra's
     Touch, untagged implicit/explicit magnitudes (Nebulis), timeless jewel
-    keystone swaps and Unnatural Instinct. Not counted: the random Vaal/Karui
-    etc. stats timeless jewels put on small and notable passives.
+    keystone swaps and Unnatural Instinct, jewels in Voices' sockets, The
+    Adorned, Forbidden Flesh + Flame. Glorious Vanity's Vaal stats come from
+    Path of Building's own lookup table, downloaded once (22 MB, from PoB's
+    GitHub repository) the first time a build has the jewel; the desktop app
+    keeps it in its data folder. Other timeless jewels only swap the keystone.
   - Basic on purpose: triggers, totem/trap/mine counts, minion damage and
     conditional bonuses ("while on low life", "if you've killed
     recently") aren't counted. Flasks and
