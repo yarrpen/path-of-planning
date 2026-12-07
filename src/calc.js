@@ -570,7 +570,7 @@
       for (const m of j.global || j.mods || []) db.add(m, j.name || j.base);
       for (const l of j.unknown || []) {
         // radius effects the tree side already applied
-        if (/^(Allocated Small Passive Skills in Radius grant nothing|Grants all bonuses of Unallocated Small Passive Skills in Radius|Historic)$/i.test(l)) continue;
+        if (/^(Allocated Small Passive Skills in Radius grant nothing|Grants all bonuses of Unallocated Small Passive Skills in Radius|Historic|You have Consecrated Ground around you while|stationary if Strength is your highest Attribute)$/i.test(l)) continue;
         if (/^Passives in radius are Conquered by|^Bathed in the blood|^Commanded leadership|^Denoted service|^Carved to glorify|^Commissioned \d+ coins|^Remembrancing/i.test(l)) {
           notCounted.set((j.name || 'Timeless jewel') + ': changed small and notable passives in radius (keystone swap is counted)', '');
           continue;
@@ -738,7 +738,22 @@
       out.BlockChance * db.sum('BASE', ctx0, 'BlockChanceConv') / 100));
     out.SpellSuppressionChance = Math.min(100, db.sum('BASE', ctx0, 'SpellSuppressionChance'));
     out.MovementSpeed = Math.round(db.sum('INC', ctx0, 'MovementSpeed'));
-    out.LifeRegen = Math.round((db.sum('BASE', ctx0, 'LifeRegen') + out.Life * db.sum('BASE', ctx0, 'LifeRegenPercent') / 100) * 10) / 10;
+    // Consecrated Ground: PoB's "Are you on Consecrated Ground?", or Rational
+    // Doctrine's "...around you while stationary if Strength is your highest
+    // Attribute" - 5% life regeneration, scaled by its effect
+    const rdStr = (input.jewels || []).some(j => /Consecrated Ground around you while\s+stationary if Strength is your highest Attribute/i.test(j.text || ''));
+    if (cfg.conditions.OnConsecratedGround || (rdStr && cfg.conditions.Stationary && out.Str >= out.Dex && out.Str >= out.Int)) {
+      cfg.conditions.OnConsecratedGround = true;
+      db.add({ n: 'LifeRegenPercent', t: 'BASE', v: 5 * (1 + db.sum('INC', ctx0, 'ConsecratedGroundEffect') / 100) }, 'Consecrated Ground');
+    }
+    // regeneration as PoB: (flat + % of pool) x increased x more x recovery rate
+    const regen = pool => {
+      if (db.flag(ctx0, 'No' + pool + 'Regen', 'CannotGain' + pool)) return 0;
+      const base = db.sum('BASE', ctx0, pool + 'Regen') + (out[pool] || 0) * db.sum('BASE', ctx0, pool + 'RegenPercent') / 100;
+      const rate = (1 + db.sum('INC', ctx0, pool + 'RecoveryRate') / 100) * db.more(ctx0, pool + 'RecoveryRate');
+      return Math.round(base * (1 + db.sum('INC', ctx0, pool + 'Regen') / 100) * db.more(ctx0, pool + 'Regen') * rate * 10) / 10;
+    };
+    out.LifeRegen = regen('Life');
     out.PhysicalDamageReduction = Math.min(90, db.sum('BASE', ctx0, 'PhysicalDamageReduction'));
     // a typical big physical hit and a level 83 monster's accuracy
     const hit = 1000;
