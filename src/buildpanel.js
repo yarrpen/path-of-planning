@@ -50,7 +50,7 @@
       treeLines: api.treeLines(anoints), items, jewels,
       skill: group ? { gems: group.gems, activeId: active && active.skillId } : null,
       groups: b.groups,
-      config: { auras: cfg.auras !== false, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
+      config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
         multipliers: {}, conditions: {}, enemyConditions: {} },
     });
   }
@@ -79,7 +79,7 @@
     sel.innerHTML = opts.length ? opts.map(o => `<option value="${o.gi}:${o.ai}"${b.main === o.gi && ((b.groups[o.gi].mainActive || 1) - 1) === o.ai ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
       : '<option value="">No skills yet: add them under Skills</option>';
     sel.disabled = !opts.length;
-    $('cfgAuras').checked = b.config.auras !== false;
+    $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false;
     $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;
 
     try { last = calculate(); } catch (e) { last = null; console.error(e); }
@@ -95,6 +95,7 @@
     else {
       html += row(esc(sk.name) + ' hit DPS', fmt(sk.dps), 'Average hit x hits per second x chance to hit. Enemy resistances, ailments and damage over time are not counted.');
       html += row('Average hit', fmt(sk.averageHit), 'Including critical strikes');
+      if (sk.blocked && sk.blocked.length) html += `<div class="cNote muted small">${esc((sk.blockedBy || []).join(', ') || 'An item')} stops your ${esc(sk.blocked.join(' and ').toLowerCase())} damage${sk.averageHit ? '' : '. Only damage converted to an allowed type counts, for example from a flask'}.</div>`;
       html += row(sk.type === 'attack' ? 'Attacks per second' : 'Casts per second', fmt(sk.speed, 2));
       html += row('Crit chance / multiplier', `${fmt(sk.critChance, 2)}% / ${fmt(sk.critMulti * 100)}%`);
       if (sk.type === 'attack') html += row('Chance to hit', `${fmt(sk.hitChance)}%`, `Accuracy ${fmt(sk.accuracy)} against a level 83 monster`);
@@ -247,7 +248,7 @@
       const [gi, ai] = e.target.value.split(':').map(Number);
       change(() => { const b = build(); b.main = gi; if (b.groups[gi]) b.groups[gi].mainActive = ai + 1; });
     };
-    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
+    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
       $(id).onchange = e => change(() => { build().config[key] = e.target.checked; });
     }
     $('itemsBtn').onclick = () => openItems();

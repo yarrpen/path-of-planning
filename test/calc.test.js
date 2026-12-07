@@ -78,3 +78,20 @@ const r = Calc.calculate({ level: pb.level, classIndex: 3, classAttr: [14, 14, 3
 assert.strictEqual(r.output.Life, 38 + 12 * 95 + 7 + 90);
 assert.deepStrictEqual(r.output.skill.supports, ['Controlled Destruction']);
 console.log('calc OK: mods, items, Fireball', o.skill.types.Fire.join('-'), 'conversion, caps, PoB items and skills');
+
+// flasks: "during Effect" mods count (scaled by flask effect); Doryani's blocks non-lightning
+{
+  const C = require('../src/calc.js');
+  const w = C.parseItem('Rarity: Normal\nVaal Greatsword');
+  const dory = C.parseItem("Rarity: UNIQUE\nDoryani's Prototype\nSaint's Hauberk\nDeal no Non-Lightning Damage");
+  const vink = C.parseItem('Rarity: UNIQUE\nVessel of Vinktar\nTopaz Flask\n70% increased effect\n50% of Physical Damage Converted to Lightning during Effect');
+  const gems = [{ skillId: 'Cleave', level: 20, quality: 0, enabled: true }];
+  const run = (items, flasks) => C.calculate({ level: 90, classIndex: 1, classAttr: [32, 14, 14], treeLines: [], items, jewels: [], skill: { gems, activeId: 'Cleave' }, groups: [], config: { flasks } }).output.skill;
+  const noFlask = run({ 'Weapon 1': w, 'Body Armour': dory }, true);
+  assert.strictEqual(noFlask.averageHit, 0, 'Doryani blocks physical');
+  assert.deepStrictEqual(noFlask.blocked, ['Physical']);
+  const withFlask = run({ 'Weapon 1': w, 'Body Armour': dory, 'Flask 1': vink }, true);
+  assert.ok(withFlask.types.Lightning && withFlask.averageHit > 0, 'Vinktar converts to lightning');
+  assert.strictEqual(run({ 'Weapon 1': w, 'Body Armour': dory, 'Flask 1': vink }, false).averageHit, 0, 'flasks off');
+  console.log('flask tests ok');
+}

@@ -489,6 +489,28 @@
       for (const m of j.global || j.mods || []) db.add(m, j.name || j.base);
       for (const l of j.unknown || []) unknown.set(l, j.name || j.base);
     }
+    // flasks and tinctures, counted as if they were active: their "during
+    // Effect" mods (tinctures: all their mods) apply, scaled by the flask's
+    // own increased effect plus global flask/tincture effect
+    if (cfg.flasks !== false) for (const [slot, it] of Object.entries(items)) {
+      if (!it || !/^Flask/.test(slot)) continue;
+      const tincture = /Tincture/.test(it.base || '');
+      const isDuring = m => (m.g || []).some(t => t && t.type === 'Condition' && t.var === 'UsingFlask');
+      const local = (it.global || []).filter(m => m.n === 'LocalEffect' && m.t === 'INC').reduce((a, m) => a + m.v, 0);
+      const global = db.sum('INC', { flags: 0, keywordFlags: 0, config: cfg, skipped: new Set() }, tincture ? 'TinctureEffect' : 'FlaskEffect');
+      const scale = 1 + (local + global) / 100;
+      let any = false;
+      for (const m of it.global || []) {
+        if (!(isDuring(m) || (tincture && !/^(Local|Tincture|Flask|Duration)/.test(m.n)))) continue;
+        const g = (m.g || []).filter(t => !(t && t.type === 'Condition' && t.var === 'UsingFlask'));
+        const v = typeof m.v === 'number' && m.t !== 'FLAG' ? Math.floor(m.v * scale) : m.v;
+        db.add(Object.assign({}, m, { g: g.length ? g : undefined, v }), (it.name || it.base) + ' (' + slot + ')');
+        any = true;
+      }
+      if (any) cfg.conditions[tincture ? 'UsingTincture' : 'UsingFlask'] = true;
+      if (!tincture) cfg.conditions.UsingFlask = true;
+      for (const l of it.unknown || []) if (/during Effect|while active/i.test(l)) unknown.set(l, it.name || it.base);
+    }
     // auras and heralds that are always on (reserved skills in enabled
     // socket groups): their buff mods apply to you
     const buffs = [];
@@ -688,14 +710,19 @@
       };
       let totMin = 0, totMax = 0;
       r.types = {};
+      r.blocked = [];
       for (const t of DMG) {
-        if (skillDB.flag(ctx, 'DealNo' + t, 'DealNoDamage')) continue;
         const [mn, mx] = calcDamage(t, 0);
+        if (skillDB.flag(ctx, 'DealNo' + t, 'DealNoDamage')) {
+          if (mn || mx) { r.blocked.push(t); for (const m of skillDB.mods || []) if ((m.n === 'DealNo' + t || m.n === 'DealNoDamage') && m.src) (r.blockedBy = r.blockedBy || new Set()).add(m.src); }
+          continue;
+        }
         const m = conv[t].mult;
         const a = Math.round(mn * m), b = Math.round(mx * m);
         if (a || b) r.types[t] = [a, b];
         totMin += a; totMax += b;
       }
+      if (r.blockedBy) r.blockedBy = [...r.blockedBy];
       // speed
       if (isAttack) {
         const inc = skillDB.sum('INC', ctx, 'Speed'), more = skillDB.more(ctx, 'Speed');

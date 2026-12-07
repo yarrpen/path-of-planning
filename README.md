@@ -52,8 +52,11 @@ Rebuild it with `npm run build:html`.
   - **Skills**: socket groups like Path of Building's, with gem levels and
     quality. Gem names autocomplete.
   - Basic on purpose: ailments and damage over time, triggers, minions and
-    totems, curses, flasks, enemy resistances and conditional bonuses ("while
-    on low life", "if you've killed recently") aren't counted. "Not counted"
+    totems, curses, enemy resistances and conditional bonuses ("while
+    on low life", "if you've killed recently") aren't counted. Flasks and
+    tinctures count as active (their "during Effect" mods, scaled by flask
+    effect); switch that off under Options. If an item or keystone stops a
+    damage type (Doryani's Prototype, Roiling Tempest...), the panel says so. "Not counted"
     lists every such line. Mod parsing, item bases and gem data come from
     Path of Building Community's data (MIT), so they're as current as PoB's.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.
