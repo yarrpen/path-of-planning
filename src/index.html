@@ -60,10 +60,11 @@
           <label class="small" title="Hexes up to your curse limit and one mark, from enabled socket groups"><input type="checkbox" id="cfgCurses"> Count my curses</label>
           <label class="small" title="-10% resistance for each element you have a chance to inflict exposure of"><input type="checkbox" id="cfgExposure"> Enemy has my exposure</label>
           <label class="small" title="Golem buffs and other buffs your minion skills give you"><input type="checkbox" id="cfgMinionBuffs"> Count my minions' buffs</label>
+          <label class="small" id="cfgPobRow" hidden title="The conditions ticked in Path of Building's Configuration tab when this build was imported (stationary, Lifetap, enemy ignited...)"><input type="checkbox" id="cfgPobConditions"> Use PoB's config conditions <span id="cfgPobList" class="muted"></span></label>
           <label class="small" title="Minions are counted from your minion skills. Fill this in to use your own number for &quot;per minion&quot; mods instead">Minions summoned (override) <input type="number" id="cfgMinions" min="0" max="500" style="width:4em" placeholder="auto"></label>
         </details>
         <details id="calcMissing" class="calcCfg" hidden><summary class="small">Not counted <span id="calcMissingCount" class="muted"></span></summary>
-          <p class="muted small">Basic calculations: conditional bonuses, triggers, ailments, minions, flasks and curses aren't modelled yet.</p>
+          <p class="muted small">Basic calculations: conditional bonuses (unless set in PoB's config), triggers and some unique effects aren't modelled.</p>
           <ul id="calcMissingList" class="missList"></ul>
         </details>
       </section>

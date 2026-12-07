@@ -26,6 +26,7 @@
   const change = fn => { api.pushHistory(); fn(); api.save(); update(); };
 
   // ---------- calculation ----------
+  let lastInput = null;
   function calculate() {
     const b = build();
     if (!b) return null;
@@ -47,13 +48,14 @@
     const actives = group ? C.activeGems(group) : [];
     const active = actives[Math.max(0, Math.min(actives.length - 1, (group && group.mainActive || 1) - 1))];
     const cfg = b.config || {};
-    return C.calculate({
+    const usePob = cfg.pob && cfg.pobConditions !== false;
+    return C.calculate(lastInput = {
       level: b.level, classIndex: cls.index, classAttr: attr,
-      treeLines: api.treeLines(anoints), items, jewels, guardian,
-      skill: group ? { gems: group.gems, activeId: active && active.skillId } : null,
+      treeLines: api.treeLines(anoints, b.socketItems), items, jewels, guardian,
+      skill: group ? { gems: group.gems, activeId: active && active.skillId, slot: group.slot } : null,
       groups: b.groups,
       config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, curses: cfg.curses !== false, exposure: cfg.exposure !== false, enemyType: cfg.enemy || 'Pinnacle', minionBuffs: cfg.minionBuffs !== false, minionCount: cfg.minions || 0, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
-        multipliers: {}, conditions: {}, enemyConditions: {} },
+        multipliers: Object.assign({}, usePob && cfg.pob.multipliers), conditions: Object.assign({}, usePob && cfg.pob.conditions), enemyConditions: Object.assign({}, usePob && cfg.pob.enemyConditions) },
     });
   }
   // base attributes per class (the tree export's base_str etc.)
@@ -82,6 +84,9 @@
       : '<option value="">No skills yet: add them under Skills</option>';
     sel.disabled = !opts.length;
     $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false; $('cfgCurses').checked = b.config.curses !== false; $('cfgMinionBuffs').checked = b.config.minionBuffs !== false; $('cfgExposure').checked = b.config.exposure !== false; $('cfgEnemy').value = b.config.enemy || 'Pinnacle'; $('cfgMinions').value = b.config.minions || '';
+    { const pc = b.config.pob, names = pc ? [...Object.keys(pc.conditions), ...Object.keys(pc.enemyConditions).map(k => 'enemy ' + k), ...Object.entries(pc.multipliers).map(([k, v]) => k + ' ' + v)] : [];
+      $('cfgPobRow').hidden = !names.length; $('cfgPobConditions').checked = b.config.pobConditions !== false;
+      $('cfgPobList').textContent = names.length ? '(' + names.length + ')' : ''; $('cfgPobRow').title = 'Ticked in Path of Building\'s Configuration tab: ' + names.join(', '); }
     $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;
 
     try { last = calculate(); } catch (e) { last = null; console.error(e); }
@@ -95,11 +100,21 @@
     if (!sk) html += '<div class="muted small">Pick a main skill to see its damage.</div>';
     else if (sk.note) html += `<div class="muted small">${esc(sk.name)}: ${esc(sk.note)}</div>`;
     else {
-      html += row(esc(sk.name) + ' hit DPS', fmt(sk.dps), 'Average hit x hits per second x chance to hit, against the enemy below. Ailments and damage over time are not counted.');
-      html += row('Average hit', fmt(sk.averageHit), `Including critical strikes and the enemy's resistances and armour. Before the enemy: ${fmt(sk.rawAverageHit)}`);
+      const hits = sk.rawAverageHit > 0 || !sk.dotDps;
+      const ail = Object.entries(sk.ailments || {}).filter(([, a]) => a.dps > 0);
+      if (sk.dotDps || ail.length) html += row(esc(sk.name) + ' total DPS', fmt(sk.totalDps), 'Hits + the skill\'s own damage over time + ignite, bleed and poison, against the enemy below.');
+      if (hits) {
+        html += row((sk.dotDps || ail.length ? 'Hit DPS' : esc(sk.name) + ' hit DPS'), fmt(sk.dps), 'Average hit x hits per second x chance to hit, against the enemy below.');
+        html += row('Average hit', fmt(sk.averageHit), `Including critical strikes and the enemy's resistances and armour. Before the enemy: ${fmt(sk.rawAverageHit)}`);
+      }
+      for (const [t, d] of Object.entries(sk.dot || {})) html += row(`${t} damage over time`, fmt(d.dps), `${fmt(d.base)} base per second, scaled by damage-over-time modifiers and DoT multiplier, against ${fmt(d.res)}% ${t.toLowerCase()} resistance`);
+      if (sk.dot && !hits) html += `<div class="cNote muted small">${esc(Object.entries(sk.dot).map(([t, d]) => `${t}: ${fmt(d.res)}% resist`).join(' · '))}${sk.supports.length ? ' · with ' + esc(sk.supports.join(', ')) : ''}</div>`;
+      for (const [n, a] of ail) html += row(n + ' DPS', fmt(a.dps), `${fmt(a.chance)}% chance${a.stacks ? `, ${fmt(a.stacks, 1)} poisons on the enemy` : ''}. ${n === 'Poison' ? 'All stacks add up.' : 'Only the strongest one counts.'}`);
       if (sk.blocked && sk.blocked.length) html += `<div class="cNote muted small">${esc((sk.blockedBy || []).join(', ') || 'An item')} stops your ${esc(sk.blocked.join(' and ').toLowerCase())} damage${sk.averageHit ? '' : '. Only damage converted to an allowed type counts, for example from a flask'}.</div>`;
+      if (hits) {
       html += row(sk.type === 'attack' ? 'Attacks per second' : 'Casts per second', fmt(sk.speed, 2));
       html += row('Crit chance / multiplier', `${fmt(sk.critChance, 2)}% / ${fmt(sk.critMulti * 100)}%`);
+      }
       if (sk.type === 'attack') html += row('Chance to hit', `${fmt(sk.hitChance)}%`, `Accuracy ${fmt(sk.accuracy)} against the enemy's ${fmt(o.enemy && o.enemy.evasion)} evasion`);
       const types = Object.entries(sk.types || {}).map(([t, [a, c]]) => `${t} ${fmt(a)}-${fmt(c)}`).join(', ');
       if (types) html += `<div class="cNote muted small">${esc(types)}${sk.supports.length ? ' · with ' + esc(sk.supports.join(', ')) : ''}${sk.dualWield ? ' · dual wielding' : ''}</div>`;
@@ -303,7 +318,7 @@
       const [gi, ai] = e.target.value.split(':').map(Number);
       change(() => { const b = build(); b.main = gi; if (b.groups[gi]) b.groups[gi].mainActive = ai + 1; });
     };
-    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgCurses', 'curses'], ['cfgMinionBuffs', 'minionBuffs'], ['cfgExposure', 'exposure'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
+    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgCurses', 'curses'], ['cfgMinionBuffs', 'minionBuffs'], ['cfgExposure', 'exposure'], ['cfgPobConditions', 'pobConditions'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
       $(id).onchange = e => change(() => { build().config[key] = e.target.checked; });
     }
     $('cfgEnemy').onchange = e => change(() => { build().config.enemy = e.target.value; });
@@ -321,5 +336,5 @@
     update();
   }
 
-  window.BuildPanel = { init, update, last: () => last, calculate: () => calculate() };
+  window.BuildPanel = { init, update, last: () => last, calculate: () => calculate(), input: () => lastInput };
 })();

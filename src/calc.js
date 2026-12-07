@@ -13,9 +13,10 @@
  *   so converted damage is scaled by modifiers to both its old and new type.
  *   Mitigation (armour, resistances, block) comes last.
  *
- * Deliberately left out for now: ailments and damage over time, triggers,
- * minions and totems, auras/buffs/curses, flasks, enemy resistances and
- * exposure, most conditional modifiers (they are listed as "not counted").
+ * Damage over time: the skill's own DoT (base per second from the gem,
+ * Righteous Fire from life/ES) and ignite, bleed and poison from hits, with
+ * PoB's constants. Left out: triggers, totems/traps/mines counts, minion
+ * damage, most conditional modifiers (they are listed as "not counted").
  */
 (function (global) {
   'use strict';
@@ -40,6 +41,15 @@
       const alt = parseLine(line.replace(/^(you and )?nearby (enemies|allies) /i, (_, you, who) => (you ? 'You and ' + who.toLowerCase() : who[0].toUpperCase() + who.slice(1).toLowerCase()) + ' within 0 metres '));
       lineCache.set(line, alt);
       return alt;
+    }
+    // "Socketed Gems are Supported by Level 25 Burning Damage" for supports
+    // the mod cache doesn't list
+    const sm = !tpl && /^Socketed Gems are Supported by Level (\d+) (.+?)(?: Support)?$/i.exec(line);
+    if (sm) {
+      const id = Object.keys(G.skills).find(k => G.skills[k].sup && G.skills[k].name.toLowerCase() === sm[2].toLowerCase());
+      mods = id ? [{ n: 'ExtraSupport', t: 'LIST', v: { skillId: id, level: Number(sm[1]) }, g: [{ type: 'SocketedIn', slotName: '{SlotName}' }] }] : null;
+      lineCache.set(line, mods);
+      return mods;
     }
     if (tpl) {
       const nums = (line.match(NUM) || []).map(Number);
@@ -116,7 +126,24 @@
       (k < implicitCount ? item.implicits : item.explicits).push({ line: t, crafted, fractured, enchant });
     };
     body.forEach(take);
+    // "118% increased Implicit Modifier magnitudes" (Nebulis): PoB item text
+    // holds unscaled values and PoB scales them. Only the untagged kinds
+    // (all implicits / all explicits) - tagged ones need the mod's tags,
+    // which PoB's text doesn't carry either.
+    for (const kind of ['Implicit', 'Explicit']) {
+      const list = kind === 'Implicit' ? item.implicits : item.explicits;
+      let q = 0;
+      for (const e of [...item.implicits, ...item.explicits]) {
+        const mm = new RegExp('^(\\d+)% (increased|reduced) ' + kind + ' Modifier magnitudes$', 'i').exec(e.line);
+        if (mm) q += (mm[2].toLowerCase() === 'increased' ? 1 : -1) * Number(mm[1]);
+      }
+      if (q) for (const e of list) {
+        if (e.crafted || e.enchant || /Modifier magnitudes/i.test(e.line) || /^Grants (Level|\D+$)/i.test(e.line)) continue;
+        e.line = e.line.replace(/\d+(?:\.\d+)?/g, n => String(n.includes('.') ? Math.round(Number(n) * (1 + q / 100) * 100) / 100 : Math.round(Number(n) * (1 + q / 100))));
+      }
+    }
     finishItem(item);
+    if (item.unknown) item.unknown = item.unknown.filter(l => !/^\d+% (increased|reduced) (Implicit|Explicit) Modifier magnitudes$|^Allocates .+$|^Foil Unique/i.test(l));
     return item;
   }
   // The game's own copy format.
@@ -276,6 +303,34 @@
           mult *= m;
           break;
         }
+        case 'MultiplierThreshold': {
+          const vars = tag.varList || [tag.var];
+          let v = 0;
+          for (const k of vars) v += (ctx.config.multipliers && ctx.config.multipliers[k]) || 0;
+          let ok = tag.upper ? v <= tag.threshold : v >= tag.threshold;
+          if (tag.neg) ok = !ok;
+          if (!ok) return { skip: 'condition' };
+          break;
+        }
+        case 'ItemCondition': {
+          // "if there are no Life Modifiers on Equipped Body Armour" and the like
+          const items = ctx.config.items;
+          if (!items) return { skip: 'item' };
+          const want = String(tag.itemSlot || '').trim().toLowerCase();
+          const list = tag.allSlots ? Object.values(items) : Object.entries(items).filter(([k]) => k.toLowerCase() === want).map(([, it]) => it);
+          let ok = list.some(it => {
+            if (!it) return false;
+            if (tag.rarityCond && it.rarity !== String(tag.rarityCond).toUpperCase()) return false;
+            if (tag.searchCond) {
+              const q = String(tag.searchCond).toLowerCase();
+              return [...(it.implicits || []), ...(it.explicits || [])].some(e => e.line.toLowerCase().includes(q));
+            }
+            return true;
+          });
+          if (tag.neg) ok = !ok;
+          if (!ok) return { skip: 'condition' };
+          break;
+        }
         case 'Condition': {
           const vars = tag.varList || [tag.var];
           let ok = vars.some(k => ctx.config.conditions && ctx.config.conditions[k]);
@@ -285,7 +340,7 @@
         }
         case 'ActorCondition': {
           const vars = tag.varList || [tag.var];
-          const conds = tag.actor === 'enemy' ? ctx.config.enemyConditions : null;
+          const conds = tag.actor === 'enemy' ? ctx.config.enemyConditions : tag.actor === 'player' ? (ctx.config.playerConditions || ctx.config.conditions) : null;
           let ok = vars.some(k => conds && conds[k]);
           if (tag.neg) ok = !ok;
           if (!ok) return { skip: 'condition' };
@@ -400,7 +455,11 @@
     for (const [k, v] of s.cs || []) stats[k] = (stats[k] || 0) + v;
     if (quality) for (const [k, v] of s.qs || []) stats[k] = (stats[k] || 0) + Math.trunc(v * quality);
     const mods = [], data = {}, flags = {};
-    for (const m of s.bm || []) mods.push(Object.assign({}, m, { src: s.name }));
+    for (const m of s.bm || []) {
+      // skill("dotIsArea", true) and the like are skill data, not mods
+      if (m.n === 'SkillData' && m.v && m.v.key && !(m.g || []).length) { data[m.v.key] = m.v.value !== undefined && m.v.value !== null ? m.v.value : true; continue; }
+      mods.push(Object.assign({}, m, { src: s.name }));
+    }
     for (const [stat, value] of Object.entries(stats)) {
       const map = (s.sm && s.sm[stat]) || G.statMap[stat];
       if (!map) continue;
@@ -467,6 +526,13 @@
     base('PhysicalDamageReduction', 'BASE', C['physical_damage_reduction_%_per_endurance_charge'], { g: [{ type: 'Multiplier', var: 'EnduranceCharge' }] });
 
     // passive tree
+    // allocated mastery counts ("if you have at least 6 Life Masteries allocated")
+    const mastery = {};
+    for (const { src } of input.treeLines || []) { const m = /^(.+) Mastery$/.exec(src || ''); if (m) mastery[m[1]] = (mastery[m[1]] || 0) + 1; }
+    for (const [k, v] of Object.entries(mastery)) cfg.multipliers['Allocated' + k.replace(/[^A-Za-z]/g, '') + 'Mastery'] = v;
+    cfg.multipliers.AllocatedMastery = Object.values(mastery).reduce((a, b) => a + b, 0);
+    cfg.multipliers.AllocatedMasteryType = Object.keys(mastery).length;
+    cfg.items = input.items || {};
     for (const { line, src } of input.treeLines || []) {
       // a stat can span lines: try it whole first, then line by line
       const whole = parseLine(line.replace(/\n/g, ' '));
@@ -478,7 +544,14 @@
       }
     }
     // items
-    const items = input.items || {};
+    const items = Object.assign({}, input.items || {});
+    // Kalandra's Touch: "Reflects opposite Ring" - a copy of the other ring's mods
+    for (const [a, b] of [['Ring 1', 'Ring 2'], ['Ring 2', 'Ring 1']]) {
+      const it = items[a], other = items[b];
+      if (it && other && [...(it.explicits || []), ...(it.implicits || [])].some(e => /^Reflects opposite Ring$/i.test(e.line)) && !/Kalandra/i.test(other.name || '')) {
+        items[a] = Object.assign({}, it, { global: (other.global || []).slice(), unknown: (other.unknown || []).slice(), armour: null });
+      }
+    }
     const slotItems = Object.entries(items).filter(([slot, it]) => it && !/^Flask/.test(slot));
     for (const [slot, it] of slotItems) {
       for (const m of it.global || []) {
@@ -495,7 +568,15 @@
     }
     for (const j of input.jewels || []) {
       for (const m of j.global || j.mods || []) db.add(m, j.name || j.base);
-      for (const l of j.unknown || []) unknown.set(l, j.name || j.base);
+      for (const l of j.unknown || []) {
+        // radius effects the tree side already applied
+        if (/^(Allocated Small Passive Skills in Radius grant nothing|Grants all bonuses of Unallocated Small Passive Skills in Radius|Historic)$/i.test(l)) continue;
+        if (/^Passives in radius are Conquered by|^Bathed in the blood|^Commanded leadership|^Denoted service|^Carved to glorify|^Commissioned \d+ coins|^Remembrancing/i.test(l)) {
+          notCounted.set((j.name || 'Timeless jewel') + ': changed small and notable passives in radius (keystone swap is counted)', '');
+          continue;
+        }
+        unknown.set(l, j.name || j.base);
+      }
     }
     // flasks and tinctures, counted as if they were active: their "during
     // Effect" mods (tinctures: all their mods) apply, scaled by the flask's
@@ -514,6 +595,16 @@
         const v = typeof m.v === 'number' && m.t !== 'FLAG' ? Math.floor(m.v * scale) : m.v;
         db.add(Object.assign({}, m, { g: g.length ? g : undefined, v }), (it.name || it.base) + ' (' + slot + ')');
         any = true;
+      }
+      // the base type's own buff (Quicksilver: movement speed, Ruby: fire
+      // resistance, Granite: armour...), on every flask of that base
+      const bb = G.bases[it.base] || {};
+      for (const line of bb.fb || []) {
+        for (const m of parseLine(line) || []) {
+          const v = typeof m.v === 'number' && m.t !== 'FLAG' ? Math.floor(m.v * scale) : m.v;
+          db.add(Object.assign({}, m, { v }), (it.name || it.base) + ' (' + slot + ')');
+          any = true;
+        }
       }
       if (any) cfg.conditions[tincture ? 'UsingTincture' : 'UsingFlask'] = true;
       if (!tincture) cfg.conditions.UsingFlask = true;
@@ -541,7 +632,11 @@
           db.add(mm, sk.name);
           any = true;
         }
-        if (any) buffs.push(sk.name);
+        if (any) {
+          buffs.push(sk.name);
+          cfg.conditions['AffectedBy' + sk.name.replace(/[^A-Za-z]/g, '')] = true;
+          if (/^Herald of/.test(sk.name)) cfg.conditions.AffectedByHerald = true;
+        }
       }
     }
     // minions: how many you have (for "per minion" mods), their life and
@@ -598,6 +693,12 @@
     out.Mana = Math.round(db.calc(ctx0, 'Mana'));
     const esBase = db.sum('BASE', ctx0, 'EnergyShield');
     out.EnergyShield = Math.round(esBase * (1 + db.sum('INC', ctx0, 'EnergyShield', 'Defences') / 100) * db.more(ctx0, 'EnergyShield', 'Defences'));
+    // life/mana gained as extra ES (Corrupted Soul...): base pool x the
+    // modifiers to both pools, as PoB does
+    for (const pool of ['Life', 'Mana']) {
+      const conv = db.sum('BASE', ctx0, pool + 'GainAsEnergyShield', pool + 'ConvertToEnergyShield');
+      if (conv > 0) out.EnergyShield += ci && pool === 'Life' ? 0 : Math.round(db.sum('BASE', ctx0, pool) * conv / 100 * (1 + db.sum('INC', ctx0, pool, 'EnergyShield', 'Defences') / 100) * db.more(ctx0, pool, 'EnergyShield', 'Defences'));
+    }
     out.Ward = Math.round(db.calc(ctx0, 'Ward'));
     // ---- defences ----
     const defInc = (...names) => 1 + db.sum('INC', ctx0, ...names, 'Defences') / 100;
@@ -605,10 +706,27 @@
     out.Evasion = Math.round(db.sum('BASE', ctx0, 'Evasion', 'ArmourAndEvasion') * defInc('Evasion', 'ArmourAndEvasion', 'EvasionAndEnergyShield') * db.more(ctx0, 'Evasion', 'Defences'));
     if (db.flag(ctx0, 'IronReflexes')) { out.Armour += out.Evasion; out.Evasion = 0; }
     out.Accuracy = Math.round(db.calc(ctx0, 'Accuracy'));
+    // "Modifiers to Fire Resistance also apply to Cold and Lightning
+    // Resistances at 50% of their Value" (Tasalio) and the like, as PoB does:
+    // the source's non-base modifiers are added to the target at that rate
+    {
+      const RT = ['Fire', 'Cold', 'Lightning', 'Chaos'];
+      const own = n => db.mods.filter(m => m.n === n && m.t === 'BASE' && m.src !== 'Base').length ? db.sum('BASE', ctx0, n) - db.mods.filter(m => m.n === n && m.t === 'BASE' && m.src === 'Base').reduce((a, m) => a + m.v, 0) : 0;
+      const adds = [];
+      for (const from of RT) for (const to of RT) {
+        const rm = db.sum('BASE', ctx0, from + 'MaxResConvertTo' + to) / 100;
+        if (rm) adds.push({ n: to + 'ResistMax', t: 'BASE', v: own(from + 'ResistMax') * rm, src: from + ' to ' + to + ' max resistance' });
+        const r = db.sum('BASE', ctx0, from + 'ResConvertTo' + to) / 100;
+        if (r) adds.push({ n: to + 'Resist', t: 'BASE', v: own(from + 'Resist') * r, src: from + ' to ' + to + ' resistance' });
+      }
+      for (const a of adds) if (a.v) db.add({ n: a.n, t: a.t, v: a.v }, a.src);
+    }
     for (const r of ['Fire', 'Cold', 'Lightning']) {
       out[r + 'ResistMax'] = Math.min(90, db.sum('BASE', ctx0, r + 'ResistMax', 'ElementalResistMax'));
       out[r + 'ResistTotal'] = db.sum('BASE', ctx0, r + 'Resist', 'ElementalResist');
       out[r + 'Resist'] = Math.max(-200, Math.min(out[r + 'ResistTotal'], out[r + 'ResistMax']));
+      out[r + 'ResistOverCap'] = Math.max(0, out[r + 'ResistTotal'] - out[r + 'ResistMax']);
+      out[r + 'ResistOver75'] = Math.max(0, out[r + 'Resist'] - 75);
     }
     out.ChaosResistMax = Math.min(90, db.sum('BASE', ctx0, 'ChaosResistMax'));
     out.ChaosResistTotal = db.sum('BASE', ctx0, 'ChaosResist');
@@ -637,13 +755,26 @@
     out.minions = { list: minions.list, total: minions.manual ? cfg.minionCount : minions.total, counted: minions.total, manual: minions.manual, guardian: minions.guardian };
     const enemy = buildEnemy(db, cfg, out, input.groups || [], notCounted);
     out.enemy = enemy.summary;
-    if (active) out.skill = offence(active, gems.filter(g => G.skills[g.skillId].sup), { db, out, cfg, w1, w2, shield, classIndex: input.classIndex, notCounted, enemy });
+    // supports and skill mods from the item the main skill is socketed in
+    // ("Socketed Gems are Supported by...", "Socketed Gems deal 30% more...")
+    const slot = input.skill && input.skill.slot;
+    const socketed = { supports: [], mods: [] };
+    const host = slot && (input.items || {})[slot];
+    if (host) for (const m of host.global || []) {
+      if (!(m.g || []).some(t => t && t.type === 'SocketedIn')) continue;
+      if (m.n === 'ExtraSupport' && m.v && G.skills[m.v.skillId] && !gems.some(g => g.skillId === m.v.skillId)) socketed.supports.push({ skillId: m.v.skillId, level: m.v.level, quality: 0, fromItem: host.name || host.base });
+      if (m.n === 'ExtraSkillMod' && m.v && m.v.mod) socketed.mods.push(fromPobMod(m.v.mod));
+    }
+    if (active) out.skill = offence(active, gems.filter(g => G.skills[g.skillId].sup).concat(socketed.supports), { db, out, cfg, w1, w2, shield, classIndex: input.classIndex, notCounted, enemy, socketedMods: socketed.mods, host: host && (host.name || host.base) });
 
     return {
       output: out,
       buffs,
       notCounted: [...notCounted.keys()].filter(Boolean),
       unknown: [...unknown.entries()].map(([line, src]) => ({ line, src })),
+      // for breakdowns: every mod that went in
+      mods: () => db.mods,
+      cfg,
     };
   }
   function hitChance(evasion, accuracy) {
@@ -757,7 +888,7 @@
     const econd = Object.assign({}, cfg.enemyConditions || {});
     if (type !== 'None') econd.RareOrUnique = true;
     if (type === 'Pinnacle' || type === 'Uber') econd.PinnacleBoss = true;
-    const ecfg = { conditions: econd, enemyConditions: {}, multipliers: {}, charges: {} };
+    const ecfg = { conditions: econd, enemyConditions: {}, playerConditions: cfg.conditions || {}, multipliers: {}, charges: {} };
     const ectx = { flags: 0, keywordFlags: 0, config: ecfg, skipped: new Set() };
     const pctx = { flags: 0, keywordFlags: 0, config: cfg, skipped: new Set() };
     const edb = new ModDB();
@@ -855,6 +986,7 @@
     skillDB.mods = db.mods.slice();
     skillDB.addAll(act.mods, s.name);
     for (const x of sup) skillDB.addAll(x.mods, x.skill.name);
+    if (env.socketedMods) skillDB.addAll(env.socketedMods.filter(Boolean), env.host || 'Socketed item');
     const data = Object.assign({}, act.data);
     for (const x of sup) Object.assign(data, x.data);
     // flags
@@ -915,6 +1047,7 @@
         tbl.mult = 1 - Math.min(total / 100, 1);
         conv[t] = tbl;
       });
+      let dctx = ctx;
       const calcDamage = (t, typeFlags, dst) => {
         typeFlags |= DMG_FLAG[t];
         let addMin = 0, addMax = 0;
@@ -926,8 +1059,8 @@
         const [bMin, bMax] = baseVal[t];
         if (!bMin && !bMax) return dst ? [addMin, addMax] : [Math.round(addMin), Math.round(addMax)];
         const names = damageNames(typeFlags);
-        const inc = 1 + skillDB.sum('INC', ctx, ...names) / 100;
-        const more = skillDB.more(ctx, ...names);
+        const inc = 1 + skillDB.sum('INC', dctx, ...names) / 100;
+        const more = skillDB.more(dctx, ...names);
         const mn = bMin * inc * more + addMin, mx = bMax * inc * more + addMax;
         return dst ? [mn, mx] : [Math.round(mn), Math.round(mx)];
       };
@@ -1009,6 +1142,74 @@
       }
       r.averageHit = avgHit * (1 + dd / 100);
       r.dps = r.averageHit * r.speed * r.hitChance / 100;
+      // ailments from hits: ignite, bleed, poison. Their base is the hit's
+      // damage worked out again with the ailment's own modifiers (PoB's
+      // ailment cfg: damage over time + ailment, no hit-only modifiers);
+      // crit multiplier doesn't apply. One ignite / bleed at a time; poisons
+      // stack (hits per second x chance x duration).
+      if (totMin || totMax) {
+        const hits = r.speed * r.hitChance / 100;
+        const wflags = weapon ? (f & MF.WeaponMask) : 0;
+        const ail = (kwExtra) => Object.assign({}, ctx, { flags: MF.Dot | MF.Ailment | wflags | ((f & MF.Melee) ? MF.MeleeHit : 0),
+          keywordFlags: (k & ~KF.Hit) | KF.Ailment | kwExtra });
+        const srcDamage = (c, types) => {
+          dctx = c;
+          let sum = 0;
+          for (const t of types) {
+            if (skillDB.flag(c, 'DealNo' + t, 'DealNoDamage')) continue;
+            const [mn, mx] = calcDamage(t, 0, true);
+            sum += (mn + mx) / 2 * conv[t].mult;
+          }
+          dctx = ctx;
+          return sum;
+        };
+        const dotMult = (c, t) => 1 + (skillDB.sum('BASE', c, 'DotMultiplier', t + 'DotMultiplier')) / 100;
+        const taken = (c, t) => {
+          const ele = ELEMENTS.includes(t);
+          const names = ['DamageTaken', 'DamageTakenOverTime', t + 'DamageTaken', t + 'DamageTakenOverTime'].concat(ele ? ['ElementalDamageTaken'] : []);
+          const res = t === 'Physical' ? Math.max(0, Math.min(E.maxPhysReduction, E.db.sum('BASE', E.ctx, 'PhysicalDamageReduction'))) : dotResist(E, t);
+          return (1 - res / 100) * (1 + E.db.sum('INC', E.ctx, ...names) / 100) * E.db.more(E.ctx, ...names);
+        };
+        const critCfg = c => Object.assign({}, c, { config: critCtx.config });
+        const chance = (name, onCrit) => {
+          const hit = Math.min(100, skillDB.sum('BASE', ctx, name) + E.db.sum('BASE', E.ctx, 'Self' + name));
+          const cr = onCrit === 100 ? 100 : Math.min(100, skillDB.sum('BASE', critCtx, name) + E.db.sum('BASE', E.ctx, 'Self' + name));
+          return (hit * (1 - crit / 100) + cr * crit / 100) / 100;
+        };
+        r.ailments = {};
+        // ignite: fire damage, crits always ignite
+        if (r.types.Fire && !skillDB.flag(ctx, 'CannotIgnite')) {
+          const c = ail(KF.Ignite | KF.FireDot);
+          const p = Math.min(1, chance('EnemyIgniteChance', 100));
+          if (p > 0) {
+            const base = srcDamage(c, ['Fire']) * 0.9;
+            const dps = base * dotMult(c, 'Fire') * taken(c, 'Fire') * (1 + skillDB.sum('INC', c, 'IgniteBurnFaster') / 100);
+            r.ailments.Ignite = { chance: p * 100, dps: dps * Math.min(1, p * hits > 0 ? 1 : 0) * p };
+          }
+        }
+        // bleed: attacks only, physical damage
+        if (isAttack && r.types.Physical && !skillDB.flag(ctx, 'CannotBleed')) {
+          const c = ail(KF.Bleed | KF.PhysicalDot);
+          const p = Math.min(1, chance('BleedChance'));
+          if (p > 0) {
+            const base = srcDamage(c, ['Physical']) * 0.7;
+            const dps = base * dotMult(c, 'Physical') * taken(c, 'Physical') * (1 + skillDB.sum('INC', c, 'BleedFaster') / 100);
+            r.ailments.Bleed = { chance: p * 100, dps: dps * p };
+          }
+        }
+        // poison: physical and chaos damage, stacks
+        if ((r.types.Physical || r.types.Chaos) && !skillDB.flag(ctx, 'CannotPoison')) {
+          const c = ail(KF.Poison | KF.ChaosDot);
+          const p = Math.min(1, chance('PoisonChance'));
+          if (p > 0) {
+            const per = srcDamage(c, ['Physical', 'Chaos']) * 0.3 * dotMult(c, 'Chaos') * taken(c, 'Chaos') * (1 + skillDB.sum('INC', c, 'PoisonFaster') / 100);
+            const duration = 2 * (1 + skillDB.sum('INC', c, 'EnemyPoisonDuration') / 100) * skillDB.more(c, 'EnemyPoisonDuration');
+            const stacks = hits * p * duration;
+            r.ailments.Poison = { chance: p * 100, dps: per * stacks, stacks, perPoison: per };
+          }
+        }
+        for (const [n, a] of Object.entries(r.ailments)) if (!a.dps) delete r.ailments[n];
+      }
       for (const l of skipped) notCounted.set(l, '');
       results.push(r);
     }
@@ -1022,8 +1223,55 @@
     }
     const count = data.dpsMultiplier || 1;
     res.dps *= count;
+    if (results.length > 1) {
+      // dual wield ailments: average of the hands
+      const names = new Set(results.flatMap(r => Object.keys(r.ailments || {})));
+      res.ailments = {};
+      for (const n of names) res.ailments[n] = { dps: results.reduce((s, r) => s + ((r.ailments || {})[n] || { dps: 0 }).dps, 0) / results.length, chance: avg2(results, n) };
+    }
+    // the skill's own damage over time (Righteous Fire, Caustic Arrow
+    // ground, Essence Drain...): base per second from the gem, scaled by
+    // damage-over-time modifiers, DoT multiplier and the enemy's resistance
+    {
+      const base = Object.assign({}, data);
+      if (data.RFLifeMultiplier) base.FireDot = (out.Life || 0) * data.RFLifeMultiplier + (out.EnergyShield || 0) * (data.RFESMultiplier || 0);
+      let f = MF.Dot | (flags & ~(MF.Hit | MF.Attack));
+      if (!data.dotIsArea) f &= ~MF.Area;
+      if (!data.dotIsProjectile) f &= ~MF.Projectile;
+      if (!data.dotIsSpell) f &= ~(MF.Spell | MF.Cast);
+      const dots = {};
+      let total = 0;
+      for (const t of DMG) {
+        const b = base[t + 'Dot'];
+        if (!b || b <= 0) continue;
+        const c = { flags: f, keywordFlags: (kw & ~KF.Hit) | (KF[t + 'Dot'] || 0), skillTypes: types, skillName: s.name, skillId: gem.skillId, output: out, config: cfg, skipped: new Set() };
+        if (skillDB.flag(c, 'DealNo' + t, 'DealNoDamage')) continue;
+        const names = damageNames(DMG_FLAG[t]);
+        const inc = 1 + skillDB.sum('INC', c, ...names) / 100;
+        const more = skillDB.more(c, ...names);
+        const mult = 1 + skillDB.sum('BASE', c, 'DotMultiplier', t + 'DotMultiplier') / 100;
+        const ele = ELEMENTS.includes(t);
+        const tn = ['DamageTaken', 'DamageTakenOverTime', t + 'DamageTaken', t + 'DamageTakenOverTime'].concat(ele ? ['ElementalDamageTaken'] : []);
+        const E = env.enemy;
+        const res = t === 'Physical' ? Math.max(0, Math.min(E.maxPhysReduction, E.db.sum('BASE', E.ctx, 'PhysicalDamageReduction'))) : dotResist(E, t);
+        const eff = (1 - res / 100) * (1 + E.db.sum('INC', E.ctx, ...tn) / 100) * E.db.more(E.ctx, ...tn);
+        dots[t] = { base: b, dps: b * inc * more * mult * eff, res, inc, more, mult };
+        total += dots[t].dps;
+        for (const l of c.skipped) notCounted.set(l, '');
+      }
+      if (total) { res.dot = dots; res.dotDps = total; }
+    }
+    res.ailmentDps = Object.values(res.ailments || {}).reduce((a, x) => a + x.dps, 0);
+    res.totalDps = (res.dps || 0) + (res.dotDps || 0) + res.ailmentDps;
     return res;
   }
+  // enemy resistance against damage over time: "Enemies have Fire Resistance
+  // against Damage over Time is -20%" (Ramako) overrides it
+  const dotResist = (E, t) => {
+    const ov = E.db.override(Object.assign({}, E.ctx, { flags: MF.Dot }), t + 'Resist');
+    return typeof ov === 'number' ? Math.max(-200, Math.min(75, ov)) : (E.resist[t] || 0);
+  };
+  const avg2 = (results, n) => results.reduce((s, r) => s + ((r.ailments || {})[n] || { chance: 0 }).chance, 0) / results.length;
   const ctx0Of = ctx => Object.assign({}, ctx, { flags: 0, keywordFlags: 0 });
 
   // ---------- reading a PoB build's items and skills ----------
@@ -1096,8 +1344,29 @@
       const text = a.itemId && a.itemId !== '0' && items[a.itemId];
       if (text && !/Cluster Jewel/.test(text)) sockets[a.nodeId] = text;
     }
+    // PoB's Configuration tab: "Are you stationary?", "Do you have Lifetap?",
+    // "Is the enemy ignited?", "# of nearby enemies"... as conditions and
+    // multipliers
+    const pobConfig = { conditions: {}, enemyConditions: {}, multipliers: {}, raw: [] };
+    const cfgTag = xml.match(/<Config\b([^>]*)>([\s\S]*?)<\/Config>/);
+    if (cfgTag) {
+      const cs = [...cfgTag[2].matchAll(/<ConfigSet\b([^>]*)>([\s\S]*?)<\/ConfigSet>/g)];
+      const act = attrsOf(cfgTag[1]).activeConfigSet;
+      const body = cs.length ? (cs.find(x => attrsOf(x[1]).id === act) || cs[0])[2] : cfgTag[2];
+      for (const im of body.matchAll(/<Input\b([^>]*)\/>/g)) {
+        const a = attrsOf(im[1]);
+        if (a.name) pobConfig.raw.push(a);
+        const on = a.boolean === 'true' || (a.number !== undefined && Number(a.number) > 0);
+        const num = Number(a.number);
+        let m;
+        if ((m = /^conditionEnemy(\w+)$/.exec(a.name || '')) && on) pobConfig.enemyConditions[m[1]] = true;
+        else if ((m = /^condition(\w+)$/.exec(a.name || '')) && on) pobConfig.conditions[m[1]] = true;
+        else if ((m = /^buff(\w+)$/.exec(a.name || '')) && on) pobConfig.conditions[m[1]] = true;
+        else if ((m = /^multiplier(\w+)$/.exec(a.name || '')) && num > 0) pobConfig.multipliers[m[1]] = num;
+      }
+    }
     return { level: Number(build.level) || 90, className: build.className || '', ascendClassName: build.ascendClassName || '',
-      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets, guardian };
+      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets, guardian, pobConfig };
   }
 
   // The active skills of a socket group (supports left out).

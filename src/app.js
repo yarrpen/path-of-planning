@@ -1376,16 +1376,52 @@
   // Every stat line the allocated passive tree gives (passives, chosen mastery
   // effects, ascendancy nodes, cluster jewel nodes), plus notables that items
   // anoint. Each {line, src}.
-  function treeLines(anoints) {
+  // Jewels that change passives in their radius, by socket node id ->
+  // item text: timeless jewels swap allocated keystones for their
+  // conqueror's keystone (PoB's LegionPassives); Unnatural Instinct-style
+  // jewels drop allocated small passives and grant unallocated ones.
+  const JEWEL_RADIUS = { small: 960, medium: 1440, large: 1800, 'very large': 2400, massive: 2880 };
+  function radiusEffects(data, radiusJewels) {
+    const fx = { drop: new Set(), add: [], swap: new Map() };
+    const TL = (window.GAME_DATA || {}).timeless || { conquerors: {}, keystones: {} };
+    for (const [sid, text] of Object.entries(radiusJewels || {})) {
+      if (!text) continue;
+      const si = data.nodes.findIndex(n => String(n.id) === String(sid));
+      const sock = data.nodes[si];
+      if (!sock || !allocated.has(si)) continue;
+      const rm = text.match(/^Radius:\s*([A-Za-z ]+?)\s*$/mi);
+      const conq = text.match(/in the name of (\w+)/i);
+      const ui = /Grants all bonuses of Unallocated Small Passive Skills in Radius/i.test(text);
+      const dropAlloc = /Allocated Small Passive Skills in Radius grant nothing/i.test(text);
+      const r = JEWEL_RADIUS[(rm ? rm[1] : conq ? 'large' : ui || dropAlloc ? 'small' : '').toLowerCase()];
+      if (!r || !(conq || ui || dropAlloc)) continue;
+      const ks = conq && TL.keystones[TL.conquerors[conq[1].toLowerCase()]];
+      data.nodes.forEach((n, i) => {
+        if (n.asc || n.x === undefined || Math.hypot(n.x - sock.x, n.y - sock.y) > r) return;
+        const on = allocated.has(i);
+        if (ks && on && n.type === 'keystone') fx.swap.set(i, { name: ks.name, s: ks.sd, why: n.name });
+        if (n.type !== 'normal' || !n.s || !n.s.length) return;
+        if (dropAlloc && on) fx.drop.add(i);
+        if (ui && !on) fx.add.push(n);
+      });
+    }
+    return fx;
+  }
+  function treeLines(anoints, radiusJewels) {
     if (state.kind !== 'passive') return [];
     const data = T().data, st = S(), root = rootIndex();
     const out = [];
     const taken = new Set();
+    const fx = radiusEffects(data, radiusJewels);
+    for (const n of fx.add) for (const l of n.s) out.push({ line: l, src: n.name + ' (from jewel radius)' });
     for (const i of allocated) {
       if (i === root) continue;
       const n = data.nodes[i];
       if (n.type === 'start' || n.type === 'ascStart') continue;
       taken.add(n.name);
+      if (fx.drop.has(i)) continue;
+      const sw = fx.swap.get(i);
+      if (sw) { for (const l of sw.s) out.push({ line: l, src: sw.name + ' (timeless jewel, replaces ' + sw.why + ')' }); continue; }
       for (const l of n.s) out.push({ line: l, src: n.name });
       if (n.choices) {
         const c = st.choices[n.id] !== undefined && n.choices.find(c => c.id === st.choices[n.id]);
@@ -1662,7 +1698,7 @@
     const items = {};
     for (const [slot, id] of Object.entries(b.slots)) if (b.items[id]) items[slot] = b.items[id];
     return { level: b.level, items, socketItems: b.sockets || {}, guardian: b.guardian || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
-      config: keep.config || { auras: true } };
+      config: Object.assign({}, keep.config || { auras: true }, { pob: b.pobConfig }) };
   }
 
   const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
@@ -1928,7 +1964,7 @@
     return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
       ascendClassId: t.ascendancy, secondaryAscendClassId: t.bloodline, ascendClassName: t.ascendClassName,
       level: b.level, items: b.items, socketItems, guardian: b.guardian, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
-      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink() });
+      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink(), pobConfig: b.config && b.config.pob });
   }
   function updateCopyLabel() {
     $('copyCode').textContent = state.kind === 'atlas' ? 'Copy atlas link' : 'Copy PoB code';

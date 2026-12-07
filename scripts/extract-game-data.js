@@ -82,7 +82,7 @@ for (const f of fs.readdirSync(D('Bases'))) {
       if (a.WardBaseMax) o.a.wd = [a.WardBaseMin, a.WardBaseMax];
       if (a.BlockChance) o.a.bl = a.BlockChance;
     }
-    if (b.flask) o.fl = 1;
+    if (b.flask) { o.fl = 1; if (b.flask.buff) o.fb = b.flask.buff; }
     if (b.tags) {
       const tg = Object.keys(b.tags).filter(t => /^(two_hand_weapon|one_hand_weapon|bow|claw|dagger|sword|axe|mace|sceptre|staff|wand|shield|quiver|ring|amulet|belt|jewel|abyss_jewel|attack_dagger|rune_dagger|warstaff)$/.test(t));
       if (tg.length) o.tg = tg;
@@ -264,10 +264,20 @@ for (const [file, spectre] of [['Minions.lua', 0], ['Spectres.lua', 1]]) {
 constants.allyLife = misc.monsterAllyLifeTable;
 constants.monsterLife = [misc.monsterLifeTable, misc.monsterLifeTable2, misc.monsterLifeTable3];
 
+// timeless jewels: the keystone each conqueror puts in place of keystones
+// in radius (PoB's LegionPassives.lua + its conqueror list in ModParser.lua)
+const timeless = { conquerors: {}, keystones: {} };
+{
+  const lp = load(D('TimelessJewelData/LegionPassives.lua'), []);
+  for (const n of Object.values(lp.nodes || {})) if (n && /_keystone_/.test(n.id || '')) timeless.keystones[n.id] = { name: n.dn, sd: Object.values(n.sd || {}) };
+  const mp = fs.readFileSync(path.join(POB, 'Modules', 'ModParser.lua'), 'utf8');
+  for (const m of mp.matchAll(/\["(\w+)"\]\s*=\s*\{\s*id = "?(\w+)"?, type = "(\w+)" \}/g)) timeless.conquerors[m[1]] = m[3] + '_keystone_' + m[2];
+}
+
 const out = {
   source: 'Path of Building Community data (MIT), game data (c) Grinding Gear Games',
   modFlag: ModFlag, keywordFlag: KeywordFlag, skillTypes: SkillTypeMap,
-  constants, bases, gems, skills, statMap, templates, minions,
+  constants, bases, gems, skills, statMap, templates, minions, timeless,
 };
 const js = `window.GAME_DATA = ${JSON.stringify(out)};\nif (typeof module !== 'undefined') module.exports = window.GAME_DATA;\n`;
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));

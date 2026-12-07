@@ -136,3 +136,19 @@ console.log('calc OK: mods, items, Fireball', o.skill.types.Fire.join('-'), 'con
   assert.ok(Math.abs(withAg.skill.averageHit / noAg.skill.averageHit - 1.5 / 1) < 0.2, 'Leer Cast on the guardian boosts your damage');
   console.log('minion tests ok');
 }
+
+// damage over time: skill DoT (Righteous Fire) and ailments
+{
+  const base = { level: 90, classIndex: 3, classAttr: [14, 14, 32], treeLines: [], items: {}, config: { enemyType: 'None' } };
+  const rf = Calc.calculate(Object.assign({}, base, { skill: { gems: [{ skillId: 'RighteousFire', level: 20, quality: 0 }] } })).output;
+  assert.ok(rf.skill.dotDps > 0 && rf.skill.dot.Fire, 'Righteous Fire burns');
+  assert.ok(Math.abs(rf.skill.dot.Fire.base - (rf.Life * Calc.skillStats('RighteousFire', 20, 0).data.RFLifeMultiplier + (rf.EnergyShield || 0) * (Calc.skillStats('RighteousFire', 20, 0).data.RFESMultiplier || 0))) < 1, 'RF base from life and ES');
+  const multi = Calc.calculate(Object.assign({}, base, { treeLines: [{ line: '+50% to Damage over Time Multiplier', src: 'test' }], skill: { gems: [{ skillId: 'RighteousFire', level: 20, quality: 0 }] } })).output;
+  assert.ok(Math.abs(multi.skill.dotDps / rf.skill.dotDps - 1.5) < 0.01, 'DoT multiplier');
+  const ign = Calc.calculate(Object.assign({}, base, { treeLines: [{ line: '100% chance to Ignite', src: 'test' }], skill: { gems: [{ skillId: 'Fireball', level: 20, quality: 0 }] } })).output;
+  assert.ok(ign.skill.ailments && ign.skill.ailments.Ignite && ign.skill.ailments.Ignite.dps > 0, 'Fireball ignites');
+  assert.ok(Math.abs(ign.skill.totalDps - ign.skill.dps - ign.skill.ailmentDps) < 0.01, 'total = hit + ailments');
+  const psn = Calc.calculate(Object.assign({}, base, { treeLines: [{ line: '100% chance to Poison on Hit', src: 'test' }], skill: { gems: [{ skillId: 'Fireball', level: 20, quality: 0 }] } })).output;
+  assert.ok(!(psn.skill.ailments.Poison || {}).dps, 'fire-only hit gives no poison');
+  console.log('damage over time tests ok');
+}

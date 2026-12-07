@@ -275,7 +275,17 @@
       `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
       `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
       `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil">${slots.join('')}</ItemSet>${guardianSet}\n</Items>\n` +
-      '<Config/>\n</PathOfBuilding>\n';
+      configXml(o.pobConfig) + '\n</PathOfBuilding>\n';
+  }
+  // PoB's Configuration tab inputs kept from an imported build
+  function configXml(pc) {
+    if (!pc) return '<Config/>';
+    if (pc.raw) return `<Config activeConfigSet="1"><ConfigSet id="1">${pc.raw.map(a => '<Input ' + Object.entries(a).map(([k, v]) => `${xmlEsc(k)}="${xmlEsc(v)}"`).join(' ') + '/>').join('')}</ConfigSet></Config>`;
+    const inputs = [
+      ...Object.keys(pc.conditions || {}).map(k => `<Input name="${xmlEsc(/^(Lifetap|Onslaught|Fortification|Phasing|Unholy|Elusive|Tailwind|Adrenaline|Divinity)/.test(k) ? 'buff' + k : 'condition' + k)}" boolean="true"/>`),
+      ...Object.keys(pc.enemyConditions || {}).map(k => `<Input name="conditionEnemy${xmlEsc(k)}" boolean="true"/>`),
+      ...Object.entries(pc.multipliers || {}).map(([k, v]) => `<Input name="multiplier${xmlEsc(k)}" number="${Number(v)}"/>`)];
+    return `<Config activeConfigSet="1"><ConfigSet id="1">${inputs.join('')}</ConfigSet></Config>`;
   }
   function skillsXml(groups, guardianSet) {
     return (groups || []).map(g => `<Skill enabled="${g.enabled === false ? 'false' : 'true'}" slot="${xmlEsc(g.slot || '')}" label="${xmlEsc(g.label || '')}" mainActiveSkill="${g.mainActive || 1}">` +

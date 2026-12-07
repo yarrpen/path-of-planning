@@ -51,8 +51,20 @@ Rebuild it with `npm run build:html`.
     "Allocates X" anointments add that notable.
   - **Skills**: socket groups like Path of Building's, with gem levels and
     quality. Gem names autocomplete.
-  - Basic on purpose: ailments and damage over time, triggers, minions and
-    totems and conditional bonuses ("while on low life", "if you've killed
+  - **Damage over time**: the skill's own burn/DoT (Righteous Fire from your
+    life and ES, Essence Drain, Caustic Arrow ground...) plus ignite, bleed
+    and poison from hits, using Path of Building's constants. The panel shows
+    total DPS split into hits, DoT and each ailment.
+  - **Imported PoB builds** keep the conditions ticked in PoB's Configuration
+    tab (stationary, Lifetap, enemy ignited...) and use them (Options can
+    switch that off); the copied PoB code writes them back. Also counted:
+    "Socketed Gems are Supported by..." on the main skill's item, flask base
+    buffs (Quicksilver, Ruby...), Tasalio-style resistance sharing, Kalandra's
+    Touch, untagged implicit/explicit magnitudes (Nebulis), timeless jewel
+    keystone swaps and Unnatural Instinct. Not counted: the random Vaal/Karui
+    etc. stats timeless jewels put on small and notable passives.
+  - Basic on purpose: triggers, totem/trap/mine counts, minion damage and
+    conditional bonuses ("while on low life", "if you've killed
     recently") aren't counted. Flasks and
     tinctures count as active (their "during Effect" mods, scaled by flask
     effect); switch that off under Options. If an item or keystone stops a
