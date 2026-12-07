@@ -67,13 +67,14 @@
         }
       }
     }
-    return { kindHint, classIndex, ids, choices, clusterIds, format: 'official' };
+    const ascByte = ver >= 4 ? b[5] : 0;
+    return { kindHint, classIndex, ids, choices, clusterIds, format: 'official', ascendClassId: ascByte & 3, secondaryAscendClassId: (ascByte >> 2) & 63 };
   }
 
   // Official pathofexile.com tree link (version 6), which PoB and the game's site read.
   function encodeTreeLink(o) {
     const nodes = o.nodes || [], clusters = o.clusterIds || [], choices = Object.entries(o.choices || {});
-    const b = [0, 0, 0, 6, o.classIndex || 0, o.ascendancy || 0, nodes.length & 255];
+    const b = [0, 0, 0, 6, o.classIndex || 0, ((o.ascendancy || 0) & 3) | (((o.bloodline || 0) & 63) << 2), nodes.length & 255];
     const u16 = v => b.push((v >> 8) & 255, v & 255);
     nodes.forEach(u16);
     b.push(clusters.length & 255);
@@ -147,7 +148,8 @@
     const spec = specs[Math.min(active, specs.length) - 1];
     const build = attrs((xml.match(/<Build\b([^>]*)>/) || [])[1] || '');
     const extra = { format: 'pob', title: spec.a.title || '', specCount: specs.length, treeVersion: spec.a.treeVersion || '',
-      className: build.className || '', ascendClassName: build.ascendClassName || '', level: build.level || '' };
+      className: build.className || '', ascendClassName: build.ascendClassName || '', level: build.level || '',
+      ascendClassId: Number(spec.a.ascendClassId) || 0, secondaryAscendClassId: Number(spec.a.secondaryAscendClassId) || 0, xml };
     if (spec.a.nodes !== undefined) {
       const all = (spec.a.nodes.match(/\d+/g) || []).map(Number);
       const ids = all.filter(id => id < 0x10000);
@@ -242,21 +244,35 @@
   // o: { className, classId, nodes (tree ids, nested sockets included), clusterIds,
   //      choices {node: effect}, jewels {socketId: jewel} for the allocated sockets }
   function pobXml(o) {
-    const items = [], sockets = [];
+    const items = [], sockets = [], slots = [];
     for (const [sid, j] of Object.entries(o.jewels || {})) {
       if (!j || !POB_FILL[j.kind]) continue;
       items.push(`<Item id="${items.length + 1}">\n${xmlEsc(pobJewelText(j))}\n</Item>`);
       sockets.push(`<Socket nodeId="${sid}" itemId="${items.length}"/>`);
     }
+    for (const [sid, text] of Object.entries(o.socketItems || {})) {
+      items.push(`<Item id="${items.length + 1}">\n${xmlEsc(text)}\n</Item>`);
+      sockets.push(`<Socket nodeId="${sid}" itemId="${items.length}"/>`);
+    }
+    for (const [slot, text] of Object.entries(o.items || {})) {
+      if (!text) continue;
+      items.push(`<Item id="${items.length + 1}">\n${xmlEsc(text)}\n</Item>`);
+      slots.push(`<Slot name="${xmlEsc(slot)}" itemId="${items.length}"/>`);
+    }
     const mastery = Object.entries(o.choices || {}).map(([n, e]) => `{${n},${e}}`).join(',');
     return '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding>\n' +
-      `<Build level="100" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="None" mainSocketGroup="1" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
-      '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1"/></Skills>\n' +
-      `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Planning')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="0" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
+      `<Build level="${o.level || 100}" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="${xmlEsc(o.ascendClassName || 'None')}" mainSocketGroup="${o.mainSocketGroup || 1}" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
+      '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">' + skillsXml(o.groups) + '</SkillSet></Skills>\n' +
+      `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Planning')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="${o.ascendClassId || 0}" secondaryAscendClassId="${o.secondaryAscendClassId || 0}" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
       `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
       `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
-      `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil"/>\n</Items>\n` +
+      `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil">${slots.join('')}</ItemSet>\n</Items>\n` +
       '<Config/>\n</PathOfBuilding>\n';
+  }
+  function skillsXml(groups) {
+    return (groups || []).map(g => `<Skill enabled="${g.enabled === false ? 'false' : 'true'}" slot="${xmlEsc(g.slot || '')}" label="${xmlEsc(g.label || '')}" mainActiveSkill="${g.mainActive || 1}">` +
+      (g.gems || []).map(x => `<Gem nameSpec="${xmlEsc(x.name || '')}" skillId="${xmlEsc(x.skillId || '')}" level="${x.level || 20}" quality="${x.quality || 0}" enabled="${x.enabled === false ? 'false' : 'true'}"/>`).join('') +
+      '</Skill>').join('');
   }
   async function deflate(str) {
     if (typeof CompressionStream === 'function') {

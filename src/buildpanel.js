@@ -1,0 +1,267 @@
+/* Path of Planning: the Character panel. Items, skills, level and the basic
+ * numbers worked out by calc.js. The build lives in the passive tree's state
+ * (state.passive.build) next to the tree itself. */
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const G = window.GAME_DATA;
+  const C = window.Calc;
+  let api = null;
+  let timer = null;
+  let last = null;            // last calculation
+  const parsed = new Map();   // item text -> parsed item
+  const parse = text => { if (!parsed.has(text)) { try { parsed.set(text, C.parseItem(text)); } catch (e) { parsed.set(text, null); } } return parsed.get(text); };
+  const EQUIP = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt', 'Flask 1', 'Flask 2', 'Flask 3', 'Flask 4', 'Flask 5'];
+  const RARITY_COLOR = { NORMAL: '#c8c8c8', MAGIC: '#8888ff', RARE: '#ffff77', UNIQUE: '#af6025', RELIC: '#60c060' };
+
+  function build() {
+    const st = api.state();
+    if (!st) return null;
+    if (!st.build) st.build = { level: 90, items: {}, socketItems: {}, groups: [], main: 0, config: { auras: true } };
+    const b = st.build;
+    b.items = b.items || {}; b.socketItems = b.socketItems || {}; b.groups = b.groups || []; b.config = b.config || { auras: true };
+    return b;
+  }
+  const change = fn => { api.pushHistory(); fn(); api.save(); update(); };
+
+  // ---------- calculation ----------
+  function calculate() {
+    const b = build();
+    if (!b) return null;
+    const items = {};
+    const anoints = [];
+    for (const [slot, text] of Object.entries(b.items)) {
+      const it = text && parse(text);
+      if (!it) continue;
+      items[slot] = it;
+      for (const e of [...it.implicits, ...it.explicits]) { const m = e.line.match(/^Allocates (.+)$/); if (m) anoints.push(m[1]); }
+    }
+    const sockets = api.jewelSockets();
+    const jewels = sockets.filter(s => !s.cluster && b.socketItems[s.id]).map(s => parse(b.socketItems[s.id])).filter(Boolean);
+    const cls = api.classInfo();
+    const attr = (G.classAttr || [])[cls.index] || CLASS_ATTR[cls.index] || [20, 20, 20];
+    const group = b.groups[b.main] || null;
+    const actives = group ? C.activeGems(group) : [];
+    const active = actives[Math.max(0, Math.min(actives.length - 1, (group && group.mainActive || 1) - 1))];
+    const cfg = b.config || {};
+    return C.calculate({
+      level: b.level, classIndex: cls.index, classAttr: attr,
+      treeLines: api.treeLines(anoints), items, jewels,
+      skill: group ? { gems: group.gems, activeId: active && active.skillId } : null,
+      groups: b.groups,
+      config: { auras: cfg.auras !== false, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
+        multipliers: {}, conditions: {}, enemyConditions: {} },
+    });
+  }
+  // base attributes per class (the tree export's base_str etc.)
+  const CLASS_ATTR = [[20, 20, 20], [32, 14, 14], [14, 32, 14], [14, 14, 32], [23, 23, 14], [23, 14, 23], [14, 23, 23]];
+
+  function update() {
+    clearTimeout(timer);
+    timer = setTimeout(render, 30);
+  }
+  const fmt = (v, d = 0) => (v === undefined || v === null || isNaN(v)) ? '-' : Number(v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
+  function render() {
+    const sec = $('charSection');
+    if (!sec) return;
+    const st = api.state();
+    sec.hidden = !st;
+    if (!st) return;
+    const b = build();
+    $('charLevel').value = b.level;
+    const nItems = Object.values(b.items).filter(Boolean).length + Object.keys(b.socketItems).length;
+    $('itemsBtn').textContent = nItems ? `Items (${nItems})` : 'Items';
+    // main skill choices: every active gem of every group
+    const sel = $('mainSkill');
+    const opts = [];
+    b.groups.forEach((g, gi) => C.activeGems(g).forEach((gem, ai) => opts.push({ gi, ai, label: `${G.skills[gem.skillId].name}${g.slot ? ' (' + g.slot + ')' : g.label ? ' (' + g.label + ')' : ''}` })));
+    sel.innerHTML = opts.length ? opts.map(o => `<option value="${o.gi}:${o.ai}"${b.main === o.gi && ((b.groups[o.gi].mainActive || 1) - 1) === o.ai ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
+      : '<option value="">No skills yet: add them under Skills</option>';
+    sel.disabled = !opts.length;
+    $('cfgAuras').checked = b.config.auras !== false;
+    $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;
+
+    try { last = calculate(); } catch (e) { last = null; console.error(e); }
+    const out = $('calcOut');
+    if (!last) { out.innerHTML = '<div class="muted small">Could not work out this build.</div>'; return; }
+    const o = last.output;
+    const row = (k, v, title) => `<div class="cRow"${title ? ` title="${esc(title)}"` : ''}><span>${k}</span><b>${v}</b></div>`;
+    let html = '';
+    const sk = o.skill;
+    html += '<div class="cHead">Offence</div>';
+    if (!sk) html += '<div class="muted small">Pick a main skill to see its damage.</div>';
+    else if (sk.note) html += `<div class="muted small">${esc(sk.name)}: ${esc(sk.note)}</div>`;
+    else {
+      html += row(esc(sk.name) + ' hit DPS', fmt(sk.dps), 'Average hit x hits per second x chance to hit. Enemy resistances, ailments and damage over time are not counted.');
+      html += row('Average hit', fmt(sk.averageHit), 'Including critical strikes');
+      html += row(sk.type === 'attack' ? 'Attacks per second' : 'Casts per second', fmt(sk.speed, 2));
+      html += row('Crit chance / multiplier', `${fmt(sk.critChance, 2)}% / ${fmt(sk.critMulti * 100)}%`);
+      if (sk.type === 'attack') html += row('Chance to hit', `${fmt(sk.hitChance)}%`, `Accuracy ${fmt(sk.accuracy)} against a level 83 monster`);
+      const types = Object.entries(sk.types || {}).map(([t, [a, c]]) => `${t} ${fmt(a)}-${fmt(c)}`).join(', ');
+      if (types) html += `<div class="cNote muted small">${esc(types)}${sk.supports.length ? ' · with ' + esc(sk.supports.join(', ')) : ''}${sk.dualWield ? ' · dual wielding' : ''}</div>`;
+    }
+    html += '<div class="cHead">Defence</div>';
+    html += row('Life', fmt(o.Life)) + row('Energy shield', fmt(o.EnergyShield)) + row('Mana', fmt(o.Mana));
+    if (o.Ward) html += row('Ward', fmt(o.Ward));
+    html += row('Armour', `${fmt(o.Armour)} <span class="muted">(${fmt(o.ArmourReductionVs1000)}% vs 1,000 hit)</span>`, 'Physical damage reduction against a single 1,000 damage hit');
+    html += row('Evasion', `${fmt(o.Evasion)} <span class="muted">(${fmt(o.EvadeChance)}% evade)</span>`, 'Chance to evade a level 83 monster\'s attacks');
+    const res = (t, cls) => `<span class="${cls}" title="${t}: ${o[t + 'ResistTotal']}% total, ${o[t + 'ResistMax']}% max">${o[t + 'Resist']}%</span>`;
+    html += row('Resistances', `${res('Fire', 'rFire')} / ${res('Cold', 'rCold')} / ${res('Lightning', 'rLight')} / ${res('Chaos', 'rChaos')}`, 'Fire / Cold / Lightning / Chaos, after the -60% campaign penalty');
+    html += row('Block / spell block', `${fmt(o.BlockChance)}% / ${fmt(o.SpellBlockChance)}%`);
+    if (o.SpellSuppressionChance) html += row('Spell suppression', `${fmt(o.SpellSuppressionChance)}%`);
+    html += row('Str / Dex / Int', `${o.Str} / ${o.Dex} / ${o.Int}`);
+    if (o.MovementSpeed) html += row('Movement speed', `${o.MovementSpeed > 0 ? '+' : ''}${o.MovementSpeed}%`);
+    if (last.buffs && last.buffs.length) html += `<div class="cNote muted small">Counting auras and heralds: ${esc(last.buffs.join(', '))}</div>`;
+    out.innerHTML = html;
+    // what isn't counted
+    const missing = [...last.unknown.map(u => ({ line: u.line, why: 'not understood', src: u.src })), ...last.notCounted.map(l => ({ line: l, why: 'conditional' }))];
+    $('calcMissingCount').textContent = missing.length ? `(${missing.length})` : '';
+    $('calcMissing').hidden = !missing.length;
+    $('calcMissingList').innerHTML = missing.slice(0, 300).map(m => `<li title="${esc(m.src || '')}"><span class="muted">${m.why === 'conditional' ? 'Needs a condition' : 'Not modelled'}:</span> ${esc(m.line)}</li>`).join('');
+  }
+
+  // ---------- items dialog ----------
+  let itemSlot = null;
+  function itemSlots() {
+    const b = build();
+    const list = EQUIP.map(slot => ({ key: slot, label: slot, text: b.items[slot] || '' }));
+    for (const s of api.jewelSockets()) if (!s.cluster) list.push({ key: 'socket:' + s.id, label: 'Jewel: ' + (s.name || 'socket ' + s.id), text: b.socketItems[s.id] || '' });
+    // jewels kept for sockets that aren't on the tree right now
+    const on = new Set(api.jewelSockets().map(s => String(s.id)));
+    for (const id of Object.keys(b.socketItems)) if (!on.has(id)) list.push({ key: 'socket:' + id, label: 'Jewel (socket not allocated)', text: b.socketItems[id], off: true });
+    return list;
+  }
+  function openItems(slot) {
+    $('itDialog').hidden = false;
+    itemSlot = slot || itemSlot || 'Weapon 1';
+    renderItems();
+  }
+  function renderItems() {
+    const slots = itemSlots();
+    const ul = $('itSlots');
+    ul.innerHTML = '';
+    for (const s of slots) {
+      const it = s.text ? parse(s.text) : null;
+      const li = document.createElement('li');
+      li.className = (s.key === itemSlot ? 'sel ' : '') + (s.off ? 'off' : '');
+      li.innerHTML = `<span class="slot">${esc(s.label)}</span><span class="iname"></span>`;
+      const nm = li.querySelector('.iname');
+      nm.textContent = it ? (it.name || it.base) : 'empty';
+      if (it) nm.style.color = RARITY_COLOR[it.rarity] || ''; else nm.classList.add('muted');
+      li.onclick = () => { itemSlot = s.key; renderItems(); };
+      ul.appendChild(li);
+    }
+    const cur = slots.find(s => s.key === itemSlot) || slots[0];
+    itemSlot = cur.key;
+    $('itSlotName').textContent = cur.label;
+    $('itText').value = cur.text;
+    renderItemPreview();
+  }
+  function renderItemPreview() {
+    const text = $('itText').value.trim();
+    const box = $('itPreview');
+    if (!text) { box.innerHTML = '<div class="muted small">Paste an item here: in game hover it and press Ctrl+C, or copy it from Path of Building or the trade site.</div>'; return; }
+    const it = C.parseItem(text);
+    let h = `<div class="iTitle" style="color:${RARITY_COLOR[it.rarity] || '#ccc'}">${esc(it.name || it.base)}${it.name && it.name !== it.base ? `<div class="muted small">${esc(it.base)}</div>` : ''}</div>`;
+    if (!it.baseData) h += `<div class="warn small">Unknown base type "${esc(it.base)}": its armour or weapon damage can't be counted.</div>`;
+    const w = it.weapon, a = it.armour;
+    if (w) h += `<div class="small">${['Physical', 'Lightning', 'Cold', 'Fire', 'Chaos'].filter(t => w[t + 'Min']).map(t => `${t} ${w[t + 'Min']}-${w[t + 'Max']}`).join(', ')} · ${w.AttackRate} APS · ${w.CritChance}% crit · ${fmt(w.dps, 1)} DPS</div>`;
+    if (a) h += `<div class="small">${['Armour', 'Evasion', 'EnergyShield', 'Ward'].filter(k => a[k]).map(k => `${k === 'EnergyShield' ? 'Energy shield' : k} ${a[k]}`).join(' · ')}${a.BlockChance ? ` · ${a.BlockChance}% block` : ''}</div>`;
+    if (it.quality) h += `<div class="small muted">Quality ${it.quality}%</div>`;
+    const lines = (list, cls) => list.map(e => {
+      const ok = !!C.parseLine(e.line);
+      return `<div class="iMod ${cls}${ok ? '' : ' unk'}" title="${ok ? 'Counted' : 'Not understood by the calculator'}">${esc(e.line)}</div>`;
+    }).join('');
+    if (it.implicits.length) h += `<div class="iSep"></div>${lines(it.implicits, 'imp')}`;
+    if (it.explicits.length) h += `<div class="iSep"></div>${lines(it.explicits, 'exp')}`;
+    if (it.corrupted) h += '<div class="iMod corrupt">Corrupted</div>';
+    if (it.unknown.length) h += `<div class="muted small" style="margin-top:6px">Greyed lines aren't counted.</div>`;
+    box.innerHTML = h;
+  }
+  function saveItem() {
+    const text = $('itText').value.trim();
+    change(() => {
+      const b = build();
+      if (itemSlot.startsWith('socket:')) { const id = itemSlot.slice(7); if (text) b.socketItems[id] = text; else delete b.socketItems[id]; }
+      else if (text) b.items[itemSlot] = text; else delete b.items[itemSlot];
+    });
+    renderItems();
+    api.toast(text ? 'Item saved' : 'Slot emptied');
+  }
+
+  // ---------- skills dialog ----------
+  const gemNames = () => Object.keys(G.gems).sort();
+  function openSkills() {
+    $('skDialog').hidden = false;
+    renderSkills();
+  }
+  function renderSkills() {
+    const b = build();
+    const box = $('skGroups');
+    box.innerHTML = '';
+    if (!$('gemList').children.length) $('gemList').innerHTML = gemNames().map(n => `<option value="${esc(n)}">`).join('');
+    b.groups.forEach((g, gi) => {
+      const div = document.createElement('div');
+      div.className = 'skGroup' + (g.enabled === false ? ' off' : '');
+      div.innerHTML = `<div class="skHead"><label><input type="checkbox" class="gOn"${g.enabled === false ? '' : ' checked'}> Group ${gi + 1}</label>
+        <input class="gLabel" placeholder="Label or slot" value="${esc(g.label || g.slot || '')}">
+        <button class="link gDel" title="Remove this group">Remove</button></div>
+        <table class="skGems"><tr class="muted small"><th></th><th>Gem</th><th>Level</th><th>Quality</th><th></th></tr></table>
+        <button class="link gAdd">+ Add gem</button>`;
+      const tbl = div.querySelector('.skGems');
+      (g.gems || []).forEach((gem, k) => {
+        const tr = document.createElement('tr');
+        const known = G.skills[gem.skillId];
+        tr.innerHTML = `<td><input type="checkbox" class="on"${gem.enabled === false ? '' : ' checked'}></td>
+          <td><input class="name${known ? '' : ' bad'}" list="gemList" value="${esc(gem.name || (known ? known.name : ''))}" title="${known ? (known.sup ? 'Support gem' : 'Active skill') : 'Unknown gem'}"></td>
+          <td><input class="lvl" type="number" min="1" max="30" value="${gem.level || 20}"></td>
+          <td><input class="q" type="number" min="0" max="30" value="${gem.quality || 0}"></td>
+          <td><button class="link del" title="Remove">&times;</button></td>`;
+        const set = fn => change(() => fn(b.groups[gi].gems[k]));
+        tr.querySelector('.on').onchange = e => set(x => { x.enabled = e.target.checked; });
+        tr.querySelector('.lvl').onchange = e => set(x => { x.level = Math.max(1, Math.min(30, Number(e.target.value) || 1)); });
+        tr.querySelector('.q').onchange = e => set(x => { x.quality = Math.max(0, Math.min(30, Number(e.target.value) || 0)); });
+        tr.querySelector('.name').onchange = e => {
+          const name = e.target.value.trim();
+          const gd = G.gems[name] || G.gems[name + ' Support'];
+          set(x => { x.name = name; x.skillId = gd ? gd.id : ''; });
+          renderSkills();
+        };
+        tr.querySelector('.del').onclick = () => { change(() => b.groups[gi].gems.splice(k, 1)); renderSkills(); };
+        tbl.appendChild(tr);
+      });
+      div.querySelector('.gOn').onchange = e => change(() => { g.enabled = e.target.checked; });
+      div.querySelector('.gLabel').onchange = e => change(() => { g.label = e.target.value; g.slot = ''; });
+      div.querySelector('.gDel').onclick = () => { change(() => { b.groups.splice(gi, 1); if (b.main >= b.groups.length) b.main = Math.max(0, b.groups.length - 1); }); renderSkills(); };
+      div.querySelector('.gAdd').onclick = () => { change(() => { g.gems = g.gems || []; g.gems.push({ name: '', skillId: '', level: 20, quality: 0, enabled: true }); }); renderSkills(); };
+      box.appendChild(div);
+    });
+    if (!b.groups.length) box.innerHTML = '<div class="muted small">No skills yet. Import a Path of Building code, or add a group and type gem names.</div>';
+  }
+
+  function init(a) {
+    api = a;
+    $('charLevel').onchange = e => change(() => { build().level = Math.max(1, Math.min(100, Number(e.target.value) || 1)); });
+    $('mainSkill').onchange = e => {
+      const [gi, ai] = e.target.value.split(':').map(Number);
+      change(() => { const b = build(); b.main = gi; if (b.groups[gi]) b.groups[gi].mainActive = ai + 1; });
+    };
+    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
+      $(id).onchange = e => change(() => { build().config[key] = e.target.checked; });
+    }
+    $('itemsBtn').onclick = () => openItems();
+    $('skillsBtn').onclick = openSkills;
+    $('itText').oninput = renderItemPreview;
+    $('itSave').onclick = saveItem;
+    $('itClear').onclick = () => { $('itText').value = ''; saveItem(); };
+    $('itClose').onclick = () => { $('itDialog').hidden = true; };
+    $('skAdd').onclick = () => { change(() => build().groups.push({ label: '', slot: '', enabled: true, mainActive: 1, gems: [{ name: '', skillId: '', level: 20, quality: 0, enabled: true }] })); renderSkills(); };
+    $('skClose').onclick = () => { $('skDialog').hidden = true; };
+    for (const id of ['itDialog', 'skDialog']) $(id).addEventListener('mousedown', e => { if (e.target.id === id) $(id).hidden = true; });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') { $('itDialog').hidden = true; $('skDialog').hidden = true; } });
+    update();
+  }
+
+  window.BuildPanel = { init, update, last: () => last, calculate: () => calculate() };
+})();

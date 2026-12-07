@@ -6,13 +6,13 @@
   const STORAGE_KEY = 'poe-tree-planner-v1';
   const $ = id => document.getElementById(id);
 
-  const TYPE_RADIUS = { normal: 32, notable: 52, keystone: 78, mastery: 50, jewel: 48, start: 95, gateway: 55, label: 40 };
+  const TYPE_RADIUS = { normal: 32, notable: 52, keystone: 78, mastery: 50, jewel: 48, start: 95, gateway: 55, label: 40, ascStart: 60 };
   const TYPE_COLOR = {
     normal: '#7d8492', notable: '#6fa8dc', keystone: '#b58cff', mastery: '#7fc77f',
-    jewel: '#d77a7a', start: '#e0b45c', gateway: '#4fd1e8', label: '#555b66',
+    jewel: '#d77a7a', start: '#e0b45c', gateway: '#4fd1e8', label: '#555b66', ascStart: '#e0b45c',
   };
   const TYPE_NAME = { normal: 'passive', notable: 'notable', keystone: 'keystone', mastery: 'mastery',
-    jewel: 'jewel socket', start: 'start', gateway: 'gateway', label: 'region' };
+    jewel: 'jewel socket', start: 'start', gateway: 'gateway', label: 'region', ascStart: 'ascendancy start' };
 
   // GGG stat text uses [Key|Shown text] and [Shown] markup.
   const clean = s => s.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]|]+)\]/g, '$1');
@@ -56,6 +56,13 @@
   function nodeParts(data, n, alloc) {
     const icon = n.ic !== undefined ? data.icons[n.ic] : null;
     const A = alloc ? 'Active' : 'Inactive';
+    if (n.asc !== undefined) {
+      const sh = Object.entries(data.sprites.sheets).find(([k, v]) => (k === 'ascendancy' || /Bloodline$/.test(k)) && v.coords['Classes' + n.asc]);
+      const key = sh ? sh[0] : 'ascendancy';
+      if (n.type === 'ascStart') return [[key, 'AscendancyMiddle']];
+      const big = n.type === 'notable' || n.mc;
+      return [[(big ? 'notable' : 'normal') + A, icon], [key, `AscendancyFrame${big ? 'Large' : 'Small'}${alloc ? 'Allocated' : 'Normal'}`]];
+    }
     switch (n.type) {
       case 'normal': return [['normal' + A, icon], ['frame', alloc ? 'PSSkillFrameActive' : 'PSSkillFrame']];
       case 'notable': return [['notable' + A, icon], ['frame', alloc ? 'NotableFrameAllocated' : 'NotableFrameUnallocated']];
@@ -128,9 +135,28 @@
       return { a, b, arc: false, gate: !!gate };
     });
     const edgeKeys = new Set(data.edges.map(([a, b]) => Math.min(a, b) * 100000 + Math.max(a, b)));
+    // ascendancy trees (passive only): drawn in their bubbles, solved apart
+    const ascGeo = (data.ascEdges || []).map(([a, b]) => {
+      const A = data.nodes[a], B = data.nodes[b];
+      if (A.g === B.g && A.o === B.o && A.o > 0) {
+        const g = data.groups[A.g];
+        let a1 = Math.atan2(A.y - g.y, A.x - g.x), a2 = Math.atan2(B.y - g.y, B.x - g.x), d = a2 - a1;
+        while (d > Math.PI) d -= 2 * Math.PI;
+        while (d < -Math.PI) d += 2 * Math.PI;
+        return { a, b, asc: A.asc, arc: true, cx: g.x, cy: g.y, r: data.radii[A.o], a1, a2: a1 + d };
+      }
+      return { a, b, asc: A.asc, arc: false };
+    });
+    const ascAdj = new Map();
+    for (const [a, b] of data.ascEdges || []) {
+      if (!ascAdj.has(a)) ascAdj.set(a, []);
+      if (!ascAdj.has(b)) ascAdj.set(b, []);
+      ascAdj.get(a).push(b); ascAdj.get(b).push(a);
+    }
+    const ascInfo = new Map((data.ascendancies || []).map(a => [a.id, a]));
     const gatePartner = new Map();
     for (const [a, b, gate] of data.edges) if (gate) { gatePartner.set(a, b); gatePartner.set(b, a); }
-    trees[kind] = { data, byId, edgeGeo, edgeKeys, gatePartner, searchText: data.nodes.map(n => (n.name + '\n' + n.s.join('\n') +
+    trees[kind] = { data, byId, edgeGeo, edgeKeys, gatePartner, ascGeo, ascAdj, ascInfo, searchText: data.nodes.map(n => (n.name + '\n' + n.s.join('\n') +
       (n.choices ? '\n' + n.choices.map(c => c.s.join(' ')).join('\n') : '')).toLowerCase()) };
   }
 
@@ -160,7 +186,7 @@
     const ks = statKey.startsWith('ks:') ? statKey.slice(3) : null;
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
-      if (n.type === 'start' || n.type === 'label') continue;
+      if (n.type === 'start' || n.type === 'label' || n.type === 'ascStart' || !ascShown(n)) continue;
       if (ks) { if (n.type === 'keystone' && n.name === ks) tree.push([i, false]); continue; }
       if (linesOf(n.s).some(l => statKeyOf(l) === statKey)) { tree.push([i, false]); continue; }
       // masteries: any effect that gives it (counts as taken only if chosen)
@@ -181,6 +207,44 @@
   const S = () => state[state.kind];
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
   const idxOf = id => T().byId.get(id);
+  // Ascendancy nodes only count (and show) for the chosen ascendancy and Bloodline.
+  const ascShown = n => n.asc === undefined || (state.kind === 'passive' && (n.asc === S().ascendancy || n.asc === S().bloodline));
+  const isAsc = n => n.asc !== undefined;
+  let ascAllocated = new Set(), ascEdgesOn = new Set(), ascPoints = 0;
+  const ASC_POINTS = 8;
+  // Ascendancy trees are trees: the cheapest way to a set of their nodes is
+  // the union of the paths from the ascendancy's start. Only one option of a
+  // "choose one" node (Ascendant, Reliquarian...) can be taken.
+  function solveAscendancies() {
+    ascAllocated = new Set(); ascEdgesOn = new Set(); ascPoints = 0;
+    if (state.kind !== 'passive') return;
+    const t = T(), data = t.data, st = S();
+    const want = [...new Set([...st.targets, ...(st.fixed || [])])].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascShown(data.nodes[i]));
+    for (const id of [st.ascendancy, st.bloodline]) {
+      const info = id && t.ascInfo.get(id);
+      if (!info) continue;
+      const mine = want.filter(i => data.nodes[i].asc === id);
+      ascAllocated.add(info.start);
+      if (!mine.length) continue;
+      const prev = new Map([[info.start, -1]]);
+      const queue = [info.start];
+      for (let k = 0; k < queue.length; k++) for (const w of t.ascAdj.get(queue[k]) || []) if (!prev.has(w)) { prev.set(w, queue[k]); queue.push(w); }
+      for (const i of mine) {
+        for (let v = i; v !== -1 && v !== undefined && !ascAllocated.has(v); v = prev.get(v)) {
+          ascAllocated.add(v);
+          const p = prev.get(v);
+          if (p !== undefined && p !== -1) ascEdgesOn.add(Math.min(v, p) * 100000 + Math.max(v, p));
+        }
+        const p = prev.get(i);
+        if (p !== undefined && p !== -1) ascEdgesOn.add(Math.min(i, p) * 100000 + Math.max(i, p));
+      }
+      // edges between allocated nodes (parents already on the path)
+      for (const v of ascAllocated) { const p = prev.get(v); if (p !== undefined && p !== -1 && ascAllocated.has(p)) ascEdgesOn.add(Math.min(v, p) * 100000 + Math.max(v, p)); }
+    }
+    for (const i of ascAllocated) { const n = data.nodes[i]; if (n.type !== 'ascStart' && !n.mco) ascPoints++; }
+  }
+  // Every ascendancy node id the build uses, for sharing.
+  const ascNodeIds = () => [...ascAllocated].map(i => T().data.nodes[i]).filter(n => n.type !== 'ascStart').map(n => n.id);
 
   function pushHistory() {
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
@@ -244,6 +308,8 @@
     const visible = n => n.x > wx0 && n.x < wx1 && n.y > wy0 && n.y < wy1;
     const px = 1 / view.scale; // one screen pixel in world units
 
+    // ascendancy bubbles: the chosen ascendancy's art, its edges
+    if (state.kind === 'passive') drawAscendancyBackdrops(px);
     // edges
     const drawEdges = (alloc) => {
       ctx.beginPath();
@@ -270,6 +336,22 @@
     ctx.strokeStyle = '#e0b45c';
     ctx.lineWidth = Math.max(18, 3 * px);
     drawEdges(true);
+    if (state.kind === 'passive') {
+      for (const on of [false, true]) {
+        ctx.beginPath();
+        for (const e of T().ascGeo) {
+          if (!ascShown(data.nodes[e.a])) continue;
+          const k = Math.min(e.a, e.b) * 100000 + Math.max(e.a, e.b);
+          if (ascEdgesOn.has(k) !== on) continue;
+          const A = data.nodes[e.a], B = data.nodes[e.b];
+          ctx.moveTo(A.x, A.y);
+          if (e.arc) ctx.arc(e.cx, e.cy, e.r, e.a1, e.a2, e.a2 < e.a1); else ctx.lineTo(B.x, B.y);
+        }
+        ctx.strokeStyle = on ? '#e0b45c' : '#3d4452';
+        ctx.lineWidth = on ? Math.max(18, 3 * px) : Math.max(10, 1.5 * px);
+        ctx.stroke();
+      }
+    }
     // gateway links
     ctx.setLineDash([60, 60]);
     for (const e of edgeGeo) {
@@ -302,7 +384,7 @@
     }
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
-      if (!visible(n)) continue;
+      if (!visible(n) || !ascShown(n)) continue;
       const dim = hl.size && n.type !== 'start' && !hl.has(n.m) && !allocated.has(i);
       ctx.globalAlpha = dim ? 0.25 : 1;
       const r = Math.max(radiusOf(data, n), (n.type === 'normal' ? 1.5 : 2.5) * px);
@@ -376,9 +458,10 @@
     ctx.textBaseline = 'top';
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
-      if (!visible(n) || !n.name) continue;
+      if (!visible(n) || !n.name || !ascShown(n)) continue;
       let show = false, font = '11px Segoe UI, sans-serif', color = '#c9ccd3';
       if (n.type === 'start') { show = true; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
+      else if (n.type === 'ascStart') { show = true; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
       else if (n.type === 'label') { show = view.scale > 0.11; color = '#6b717d'; font = 'bold 12px Segoe UI, sans-serif'; }
       else if (n.type === 'keystone') { show = view.scale > 0.09; font = 'bold 11px Segoe UI, sans-serif'; color = '#cdb6ff'; }
       else if (n.type === 'notable' || n.type === 'gateway') show = view.scale > 0.16;
@@ -388,11 +471,41 @@
       const r = Math.max(radiusOf(data, n) * view.scale * (n.type === 'label' ? 1.4 : 1.15), 3);
       ctx.font = font;
       ctx.fillStyle = 'rgba(12,14,19,.75)';
-      const label = n.type === 'start' && n.cls !== undefined ? T().data.classes[n.cls] : n.name;
+      const label = n.type === 'start' && n.cls !== undefined ? T().data.classes[n.cls]
+        : n.type === 'ascStart' ? ((T().ascInfo.get(n.asc) || {}).name || n.name) + (S().bloodline === n.asc ? '' : ` (${ascPoints}/${ASC_POINTS})`) : n.name;
       const w = ctx.measureText(label).width;
       ctx.fillRect(sx - w / 2 - 3, sy + r + 3, w + 6, 15);
       ctx.fillStyle = color;
       ctx.fillText(label, sx, sy + r + 4);
+    }
+  }
+  // The chosen ascendancy and Bloodline sit in round bubbles left of the tree,
+  // with the game's ascendancy art behind them when it's loaded.
+  function ascSheet(id) {
+    const sheets = T().data.sprites.sheets;
+    for (const [key, sh] of Object.entries(sheets)) if ((key === 'ascendancy' || /Bloodline$/.test(key)) && sh.coords['Classes' + id]) return sh;
+    return null;
+  }
+  function drawAscendancyBackdrops(px) {
+    const t = T();
+    for (const id of [S().ascendancy, S().bloodline]) {
+      const a = id && t.ascInfo.get(id);
+      if (!a) continue;
+      const sh = ascSheet(id);
+      const c = sh && sh.coords['Classes' + id];
+      const img = c && sheetImage(sh.file);
+      const w = c ? c[2] / t.data.sprites.zoom : 0, h = c ? c[3] / t.data.sprites.zoom : 0;
+      const r = Math.max(a.r, Math.min(w, h) / 2 * 0.92);
+      ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#161a22'; ctx.fill();
+      if (img && img.ready) {
+        // the game's art brings its own round frame
+        ctx.drawImage(img, c[0], c[1], c[2], c[3], a.x - w / 2, a.y - h / 2, w, h);
+        continue;
+      }
+      ctx.lineWidth = Math.max(12, 2 * px);
+      ctx.strokeStyle = a.bloodline ? '#9b6fd6' : '#a8874a';
+      ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.stroke();
     }
   }
   // ---------- cluster jewels ----------
@@ -697,7 +810,8 @@
     // a socket whose cluster jewel has targets must be on the path
     // st.fixed: an imported tree kept as it was (every node required)
     const targets = [...new Set([...st.targets, ...(st.fixed || []), ...clusters.list.filter(e => e.need).map(e => e.socketId)])]
-      .map(idxOf).filter(i => i !== undefined);
+      .map(idxOf).filter(i => i !== undefined && !isAsc(T().data.nodes[i]));
+    solveAscendancies();
     const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
     solveId++;
     $('solverStatus').textContent = 'Finding the cheapest path...';
@@ -715,6 +829,7 @@
   function applyResult(res) {
     result = res;
     allocated = new Set(res.nodes);
+    for (const i of ascAllocated) allocated.add(i);
     refreshClusters();
     const key = (a, b) => Math.min(a, b) * 100000 + Math.max(a, b);
     allocatedEdges = new Set();
@@ -733,11 +848,12 @@
     renderPanel();
     dirty = true;
     sendOverlayPlan();
+    if (window.BuildPanel) BuildPanel.update();
     if (pendingImport) {
       const p = pendingImport;
       pendingImport = null;
       const from = p.pob ? `the Path of Building build${p.pob.title ? ' "' + p.pob.title + '"' : ''}` : 'the link';
-      const skippedWhat = p.pob ? 'ascendancy nodes' : 'unknown nodes';
+      const skippedWhat = 'unknown nodes';
       const orig = res.cost + clusterCost();
       toast(`Imported ${from} as it is: ${orig} points` +
         (p.clusters ? ` (${clusterCost()} in ${p.clusters} cluster jewel${p.clusters > 1 ? 's' : ''})` : '') +
@@ -762,7 +878,7 @@
     const jewels = altJewels || st.jewels || {};
     const exp = kind === 'passive' && data.cluster ? ClusterLib.allocate(ClusterLib.expandAll(data, jewels)) : NO_CLUSTERS;
     const ids = [...new Set([...st.targets, ...exp.list.filter(e => e.need).map(e => e.socketId)])];
-    const targets = ids.map(idxOf).filter(i => i !== undefined);
+    const targets = ids.map(idxOf).filter(i => i !== undefined && !isAsc(data.nodes[i]));
     const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
     const done = res => {
       altSolve = null;
@@ -818,7 +934,7 @@
     if (!overlay) return;
     const data = T().data;
     const st = S();
-    const steps = PlanSteps.buildSteps(data, result, rootIndex(), st.targets, st.choices);
+    const steps = PlanSteps.buildSteps(data, result, rootIndex(), st.targets.filter(id => { const i = idxOf(id); return i !== undefined && !isAsc(data.nodes[i]); }), st.choices);
     // cluster jewel nodes: their steps follow the step that reaches the socket
     const extra = [], clusterEdges = [];
     for (const e of clusters.list) {
@@ -1026,6 +1142,12 @@
     $('pointsUsed').parentElement.classList.toggle('over', over);
     $('pointsBar').classList.toggle('over', over);
     $('pointsBar').style.width = Math.min(100, used / total * 100) + '%';
+    const hasAsc = state.kind === 'passive' && (st.ascendancy || st.bloodline);
+    $('ascPoints').hidden = !hasAsc;
+    if (hasAsc) {
+      $('ascPoints').textContent = `Ascendancy: ${ascPoints} / ${ASC_POINTS} points` + (st.bloodline ? ' (Bloodline nodes share them)' : '');
+      $('ascPoints').classList.toggle('over', ascPoints > ASC_POINTS);
+    }
     const tc = st.targets.length;
     $('solverStatus').textContent = st.fixed && st.fixed.length ? `Imported tree kept as it is (${st.fixed.length} nodes). Click one of its nodes to drop it.`
       : tc === 0 ? 'Click nodes on the tree to add targets.'
@@ -1251,6 +1373,42 @@
     if (open) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = `${open} mastery effect${open === 1 ? '' : 's'} not chosen yet (pick above)`; ul.appendChild(li); }
   }
 
+  // Every stat line the allocated passive tree gives (passives, chosen mastery
+  // effects, ascendancy nodes, cluster jewel nodes), plus notables that items
+  // anoint. Each {line, src}.
+  function treeLines(anoints) {
+    if (state.kind !== 'passive') return [];
+    const data = T().data, st = S(), root = rootIndex();
+    const out = [];
+    const taken = new Set();
+    for (const i of allocated) {
+      if (i === root) continue;
+      const n = data.nodes[i];
+      if (n.type === 'start' || n.type === 'ascStart') continue;
+      taken.add(n.name);
+      for (const l of n.s) out.push({ line: l, src: n.name });
+      if (n.choices) {
+        const c = st.choices[n.id] !== undefined && n.choices.find(c => c.id === st.choices[n.id]);
+        if (c) for (const l of c.s) out.push({ line: l, src: n.name });
+      }
+    }
+    for (const e of clusters.all) {
+      if (!e.live) continue;
+      for (const n of e.nodes) if (e.alloc.has(n.index) && n.sd) for (const l of n.sd) out.push({ line: l, src: n.name || 'Cluster jewel' });
+    }
+    for (const name of anoints || []) {
+      if (taken.has(name)) continue;
+      const n = data.nodes.find(x => x.name === name && x.type === 'notable' && !x.asc);
+      if (n) for (const l of n.s) out.push({ line: l, src: name + ' (anointed)' });
+    }
+    return out;
+  }
+  // Allocated plain jewel sockets: [{id, name}]
+  function jewelSockets() {
+    if (state.kind !== 'passive') return [];
+    const data = T().data;
+    return [...allocated].map(i => data.nodes[i]).filter(n => n.type === 'jewel').map(n => ({ id: n.id, name: n.name, cluster: !!(data.cluster && data.cluster.sockets[n.id] && (S().jewels || {})[n.id]) }));
+  }
   // ---------- actions ----------
   function toggleTarget(i) {
     const n = T().data.nodes[i];
@@ -1259,9 +1417,18 @@
       if (state.kind === 'passive' && n.cls !== undefined && n.cls !== S().classIndex) setClass(n.cls);
       return;
     }
+    if (n.type === 'ascStart') return;
     pushHistory();
     const st = S();
     const id = n.id;
+    // "choose one" ascendancy options: picking one drops the others
+    if (n.mco && !st.targets.includes(id)) {
+      const t = T();
+      const parent = (t.ascAdj.get(i) || []).find(v => t.data.nodes[v].mc);
+      const siblings = parent === undefined ? [] : (t.ascAdj.get(parent) || []).filter(v => t.data.nodes[v].mco).map(v => t.data.nodes[v].id);
+      st.targets = st.targets.filter(x => !siblings.includes(x));
+      if (st.fixed) st.fixed = st.fixed.filter(x => !siblings.includes(x));
+    }
     const at = st.targets.indexOf(id);
     if (at >= 0 || (st.fixed && st.fixed.includes(id))) {
       if (at >= 0) st.targets.splice(at, 1);
@@ -1293,9 +1460,38 @@
   }
   function setClass(ci) {
     pushHistory();
-    S().classIndex = ci;
+    const st = S();
+    st.classIndex = ci;
+    const a = st.ascendancy && T().ascInfo.get(st.ascendancy);
+    if (a && a.cls !== ci) dropAscendancy(st, st.ascendancy);
     $('classSelect').value = ci;
-    save(); recompute();
+    save(); renderAscSelects(); recompute();
+  }
+  // Removes an ascendancy's nodes from the plan.
+  function dropAscendancy(st, id) {
+    const data = T().data;
+    const keep = x => { const i = idxOf(x); return i === undefined || data.nodes[i].asc !== id; };
+    st.targets = st.targets.filter(keep);
+    if (st.fixed) st.fixed = st.fixed.filter(keep);
+    if (st.ascendancy === id) st.ascendancy = null;
+    if (st.bloodline === id) st.bloodline = null;
+  }
+  function setAscendancy(kind, id) {
+    pushHistory();
+    const st = S();
+    const cur = kind === 'bloodline' ? st.bloodline : st.ascendancy;
+    if (cur && cur !== id) dropAscendancy(st, cur);
+    if (kind === 'bloodline') st.bloodline = id || null; else st.ascendancy = id || null;
+    save(); renderAscSelects(); recompute();
+    const a = id && T().ascInfo.get(id);
+    if (a) { const r = canvas.getBoundingClientRect(); if (view.scale < 0.08) view.scale = 0.08; view.x = r.width / 2 - a.x * view.scale; view.y = r.height / 2 - a.y * view.scale; dirty = true; }
+  }
+  function renderAscSelects() {
+    if (state.kind !== 'passive') return;
+    const st = S(), list = DATA.passive.ascendancies || [];
+    const opt = (a, sel) => `<option value="${a.id}"${sel === a.id ? ' selected' : ''}>${a.name}</option>`;
+    $('ascSelect').innerHTML = '<option value="">No ascendancy</option>' + list.filter(a => !a.bloodline && a.cls === st.classIndex).map(a => opt(a, st.ascendancy)).join('');
+    $('bloodSelect').innerHTML = '<option value="">No Bloodline</option>' + list.filter(a => a.bloodline).map(a => opt(a, st.bloodline)).join('');
   }
   function switchTree(kind) {
     if (kind === state.kind) return;
@@ -1323,6 +1519,7 @@
     state = prev;
     save();
     $('classSelect').value = S().classIndex;
+    renderAscSelects();
     if (kindChanged) fit();
     recompute();
   }
@@ -1341,7 +1538,8 @@
     searchCursor = -1;
     if (q.length >= 2) {
       const txt = T().searchText;
-      for (let i = 0; i < txt.length; i++) if (txt[i].includes(q)) searchMatches.push(i);
+      const nodes = T().data.nodes;
+      for (let i = 0; i < txt.length; i++) if (txt[i].includes(q) && ascShown(nodes[i])) searchMatches.push(i);
     }
     $('searchInfo').textContent = q.length >= 2 ? `${searchMatches.length} match${searchMatches.length === 1 ? '' : 'es'}` : '';
     dirty = true;
@@ -1357,6 +1555,7 @@
       classIndex: st.classIndex, targets: st.targets, avoid: st.avoid, choices: st.choices,
       allocated: result.nodes.map(i => data.nodes[i].id), points: result.cost + clusterCost(),
       jewels: st.jewels && Object.keys(st.jewels).length ? st.jewels : undefined,
+      ascendancy: st.ascendancy || undefined, bloodline: st.bloodline || undefined, build: st.build || undefined,
     };
   }
   function loadBuild(obj) {
@@ -1370,9 +1569,11 @@
       choices: obj.choices || {},
       jewels: obj.jewels && typeof obj.jewels === 'object' ? obj.jewels : {},
       highlight: state[obj.tree].highlight || [], autoSelect: state[obj.tree].autoSelect,
+      ascendancy: obj.ascendancy || null, bloodline: obj.bloodline || null, build: obj.build || state[obj.tree].build,
     };
     save();
     $('classSelect').value = S().classIndex;
+    renderAscSelects();
     fit();
     recompute();
     toast('Build loaded');
@@ -1408,11 +1609,31 @@
       nestedSockets = link.ids.filter(id => data.cluster.sockets[id] && data.cluster.sockets[id].parent !== undefined).length;
       for (const sid of Object.keys(jewels).map(Number)) if (tree.byId.has(sid) && !targets.includes(sid)) targets.push(sid);
     }
+    // ascendancy and Bloodline
+    let ascendancy = null, bloodline = null;
+    if (kind === 'passive') {
+      const list = data.ascendancies || [];
+      const cls = data.classes[link.classIndex] ? link.classIndex : null;
+      const byName = link.ascendClassName && list.find(a => !a.bloodline && (a.name === link.ascendClassName || a.id === link.ascendClassName));
+      const byIndex = cls !== null && link.ascendClassId ? list.find(a => !a.bloodline && a.cls === cls && a.index === link.ascendClassId) : null;
+      ascendancy = (byName || byIndex || {}).id || null;
+      bloodline = (link.secondaryAscendClassId && (list.find(a => a.bloodline && a.index === link.secondaryAscendClassId) || {}).id) || null;
+      // or from the nodes themselves
+      for (const i of alloc) {
+        const n = data.nodes[i];
+        if (!n.asc) continue;
+        const a = list.find(x => x.id === n.asc);
+        if (a && a.bloodline && !bloodline) bloodline = a.id;
+        if (a && !a.bloodline && !ascendancy) ascendancy = a.id;
+      }
+    }
     pushHistory();
     altOffer = null; showAltBanner('hide');
     state.kind = kind;
     const prev = state[kind];
     state[kind] = {
+      ascendancy, bloodline,
+      build: kind === 'passive' ? buildFromLink(link, prev.build) : undefined,
       classIndex: kind === 'passive' && data.classes[link.classIndex] ? link.classIndex : prev.classIndex,
       targets, avoid: [], highlight: prev.highlight || [], autoSelect: prev.autoSelect,
       choices: Object.fromEntries(Object.entries(link.choices).filter(([id]) => tree.byId.has(Number(id)))),
@@ -1422,6 +1643,7 @@
     };
     save();
     $('classSelect').value = S().classIndex;
+    renderAscSelects();
     fit();
     pendingImport = { linkPoints: alloc.size + nestedSockets + (link.clusterIds || []).length, skipped: link.ids.length - alloc.size - nestedSockets,
       pob: link.format === 'pob' ? link : null, clusters: Object.values(jewels).filter(j => j.kind !== 'regular').length,
@@ -1431,6 +1653,17 @@
     return true;
   }
   let pendingImport = null;
+  // Items, skills and level from a Path of Building build.
+  function buildFromLink(link, prev) {
+    const keep = Object.assign({ level: 90, items: {}, socketItems: {}, groups: [], main: 0, config: { auras: true } }, prev || {});
+    if (link.format !== 'pob' || !link.xml || !window.Calc) return keep;
+    let b;
+    try { b = Calc.readPobBuild(link.xml); } catch (e) { return keep; }
+    const items = {};
+    for (const [slot, id] of Object.entries(b.slots)) if (b.items[id]) items[slot] = b.items[id];
+    return { level: b.level, items, socketItems: b.sockets || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
+      config: keep.config || { auras: true } };
+  }
 
   const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
   const decode = str => JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
@@ -1442,6 +1675,7 @@
     let best = -1, bestD = Infinity;
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
+      if (!ascShown(n)) continue;
       const r = Math.max(radiusOf(data, n), 6 / view.scale) * 1.15;
       const d = (n.x - wx) ** 2 + (n.y - wy) ** 2;
       if (d < r * r && d < bestD) { bestD = d; best = i; }
@@ -1596,6 +1830,8 @@
   $('classSelect').innerHTML = DATA.passive.classes.map((c, i) => `<option value="${i}">${c}</option>`).join('');
   $('classSelect').value = state.passive.classIndex;
   $('classSelect').onchange = e => setClass(Number(e.target.value));
+  $('ascSelect').onchange = e => setAscendancy('class', e.target.value);
+  $('bloodSelect').onchange = e => setAscendancy('bloodline', e.target.value);
   // Clear: every target, and the imported tree too (an import keeps its nodes
   // in "fixed", which used to survive this). Start over also drops the
   // avoided nodes and group highlights. Both can be undone with Ctrl+Z.
@@ -1665,7 +1901,10 @@
     }
     const have = new Set(nodes);
     const choices = Object.fromEntries(Object.entries(st.choices || {}).filter(([id]) => have.has(Number(id))));
+    if (state.kind === 'passive') nodes.push(...ascNodeIds());
+    const asc = st.ascendancy && T().ascInfo.get(st.ascendancy), bl = st.bloodline && T().ascInfo.get(st.bloodline);
     return { kind: state.kind, classIndex: state.kind === 'passive' ? st.classIndex : 0,
+      ascendancy: asc ? asc.index : 0, bloodline: bl ? bl.index : 0, ascendClassName: asc ? asc.name : 'None',
       nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices, jewels };
   }
   // A jewel as PoB item lines: its enchant and notables; notables it has but
@@ -1683,7 +1922,12 @@
   async function shareCode() {
     if (state.kind === 'atlas') return treeLink();
     const t = sharedTree(), data = T().data;
+    const b = S().build || {};
+    const have = new Set(t.nodes);
+    const socketItems = Object.fromEntries(Object.entries(b.socketItems || {}).filter(([id]) => have.has(Number(id))));
     return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
+      ascendClassId: t.ascendancy, secondaryAscendClassId: t.bloodline, ascendClassName: t.ascendClassName,
+      level: b.level, items: b.items, socketItems, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
       clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink() });
   }
   function updateCopyLabel() {
@@ -1764,8 +2008,17 @@
   window.addEventListener('resize', resize);
 
   // test hook
-  window.__planner = { treeLink: () => treeLink(), shareCode, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+  window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
 
+  // Items and calculations panel (src/buildpanel.js)
+  if (window.BuildPanel) BuildPanel.init({
+    state: () => (state.kind === 'passive' ? S() : null),
+    passive: () => state.passive,
+    kind: () => state.kind,
+    save, pushHistory, toast,
+    treeLines, jewelSockets, classInfo: () => ({ index: state.passive.classIndex, name: DATA.passive.classes[state.passive.classIndex] }),
+  });
+  renderAscSelects();
   resize();
   fit();
   recompute();

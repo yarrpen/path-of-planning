@@ -1,0 +1,237 @@
+// Pulls the game data the item and calculation features need out of Path of
+// Building Community's data files (MIT licence; game data (c) Grinding Gear
+// Games) and writes src/data/game.js.
+//   node scripts/extract-game-data.js <path to PathOfBuilding/src>
+// Needs a checkout of https://github.com/PathOfBuildingCommunity/PathOfBuilding
+// (src/Data and src/Modules are enough). Rerun when PoB updates its data.
+const fs = require('fs');
+const path = require('path');
+const { parseFile } = require('./luadata');
+
+
+const POB = process.argv[2] || process.env.POB_SRC || '/tmp/pobsrc/pob/src';
+const D = f => path.join(POB, 'Data', f);
+const ROOT = path.join(__dirname, '..');
+
+// ---------- PoB's constants and mod constructors ----------
+// The data files are read as data (scripts/luadata.js), not run: these
+// stand in for the few constructor functions they call.
+function mod(name, type, value, ...rest) {
+  let i = 0, flags = 0, kw = 0;
+  if (typeof rest[i] === 'string') i++;
+  if (typeof rest[i] === 'number') flags = rest[i++];
+  if (typeof rest[i] === 'number') kw = rest[i++];
+  const m = { name, type, value, flags, keywordFlags: kw };
+  let t = 1;
+  for (; i < rest.length; i++) if (rest[i] != null) m[t++] = rest[i];
+  return m;
+}
+const flag = (name, ...rest) => mod(name, 'FLAG', true, ...rest);
+const skill = (name, value, ...rest) => mod('SkillData', 'LIST', { key: name, value }, ...rest);
+const bor = (...a) => a.reduce((x, y) => x | y, 0);
+const env = { globals: {}, calls: { mod, flag, skill, copyTable: o => Object.assign({}, o), 'bit.bor': bor, bor, 'bit.band': (a, b) => a & b, 'bit.bnot': a => ~a, 'bit.lshift': (a, b) => a << b, 'bit.rshift': (a, b) => a >>> b, 'bit.bxor': (a, b) => a ^ b, 'math.floor': Math.floor } };
+parseFile(path.join(POB, 'Data', 'Global.lua'), env);
+const ModFlag = env.globals.ModFlag;
+const KeywordFlag = env.globals.KeywordFlag;
+const SkillTypeMap = env.globals.SkillType;
+const skillTypeName = {};
+for (const [k, v] of Object.entries(SkillTypeMap)) skillTypeName[v] = k;
+const load = (file, args) => parseFile(file, Object.assign({}, env, { args }));
+
+// ---------- misc constants ----------
+const miscEnv = Object.assign({}, env, { globals: Object.assign({}, env.globals) });
+const misc = require('./luadata').parse(fs.readFileSync(D('Misc.lua'), 'utf8') + '\nreturn data', miscEnv) || {};
+const constants = {
+  character: misc.characterConstants,
+  game: { SkillDamageBaseEffectiveness: misc.gameConstants.SkillDamageBaseEffectiveness, SkillDamageIncrementalEffectiveness: misc.gameConstants.SkillDamageIncrementalEffectiveness },
+  monsterEvasion: misc.monsterEvasionTable, monsterAccuracy: misc.monsterAccuracyTable, monsterDamage: misc.monsterDamageTable,
+};
+
+// ---------- item bases ----------
+const bases = {};
+const runBases = file => { const b = {}; load(file, [b]); return b; };
+for (const f of fs.readdirSync(D('Bases'))) {
+  const got = runBases(path.join(D('Bases'), f));
+  for (const [name, b] of Object.entries(got || {})) {
+    if (b.hidden && !/Flask|Jewel/.test(b.type)) { /* still keep: imports may use them */ }
+    const o = { t: b.type };
+    if (b.subType) o.st = b.subType;
+    if (b.implicit) o.imp = b.implicit;
+    if (b.weapon) o.w = { pmin: b.weapon.PhysicalMin || 0, pmax: b.weapon.PhysicalMax || 0, crit: b.weapon.CritChanceBase, aps: b.weapon.AttackRateBase, range: b.weapon.Range };
+    if (b.armour) {
+      const a = b.armour;
+      o.a = {};
+      if (a.ArmourBaseMax) o.a.ar = [a.ArmourBaseMin, a.ArmourBaseMax];
+      if (a.EvasionBaseMax) o.a.ev = [a.EvasionBaseMin, a.EvasionBaseMax];
+      if (a.EnergyShieldBaseMax) o.a.es = [a.EnergyShieldBaseMin, a.EnergyShieldBaseMax];
+      if (a.WardBaseMax) o.a.wd = [a.WardBaseMin, a.WardBaseMax];
+      if (a.BlockChance) o.a.bl = a.BlockChance;
+    }
+    if (b.flask) o.fl = 1;
+    if (b.tags) {
+      const tg = Object.keys(b.tags).filter(t => /^(two_hand_weapon|one_hand_weapon|bow|claw|dagger|sword|axe|mace|sceptre|staff|wand|shield|quiver|ring|amulet|belt|jewel|abyss_jewel|attack_dagger|rune_dagger|warstaff)$/.test(t));
+      if (tg.length) o.tg = tg;
+    }
+    bases[name] = o;
+  }
+}
+
+// ---------- skills and gems ----------
+const statMapRaw = load(D('SkillStatMap.lua'), [mod, flag, skill]);
+const cleanMod = m => {
+  if (!m || typeof m !== 'object' || !m.name) return null;
+  const o = { n: m.name, t: m.type };
+  if (m.value !== null && m.value !== undefined) o.v = m.value;
+  if (m.flags) o.f = m.flags;
+  if (m.keywordFlags) o.k = m.keywordFlags;
+  const tags = [];
+  for (let i = 1; m[i] !== undefined; i++) if (m[i]) tags.push(m[i]);
+  if (Array.isArray(m)) { /* shouldn't happen */ }
+  if (tags.length) o.g = tags;
+  return o;
+};
+// A stat's entry: list of mods plus optional div / mult / value / skillFlag
+const cleanStat = e => {
+  if (!e || typeof e !== 'object') return null;
+  const mods = [];
+  const list = Array.isArray(e) ? e : Object.keys(e).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b).map(k => e[k]);
+  for (const m of list) { const c = cleanMod(m); if (c) mods.push(c); }
+  const o = { m: mods };
+  if (!Array.isArray(e)) {
+    if (e.div) o.div = e.div;
+    if (e.mult) o.mult = e.mult;
+    if (e.value !== undefined && e.value !== null) o.value = e.value;
+    if (e.skillFlag) o.sf = e.skillFlag;
+  }
+  return o.m.length || o.sf ? o : null;
+};
+// toJS turns a mod table with array tags into an object with numeric keys
+// unless it's array-like; mods are never array-like (they have names).
+const statMap = {};
+for (const [k, v] of Object.entries(statMapRaw)) { const c = cleanStat(v); if (c) statMap[k] = c; }
+
+const skills = {};
+const SKILL_FILES = ['act_str.lua', 'act_dex.lua', 'act_int.lua', 'other.lua', 'glove.lua', 'sup_str.lua', 'sup_dex.lua', 'sup_int.lua'];
+for (const f of SKILL_FILES) {
+  const got = {};
+  load(path.join(D('Skills'), f), [got, mod, flag, skill]);
+  for (const [id, s] of Object.entries(got || {})) {
+    const o = { name: s.name };
+    if (s.support) o.sup = 1;
+    if (s.color) o.c = s.color;
+    const types = s.skillTypes ? Object.keys(s.skillTypes).map(k => skillTypeName[k]).filter(Boolean) : [];
+    if (types.length) o.ty = types;
+    if (s.baseFlags) o.bf = Object.keys(s.baseFlags).filter(k => s.baseFlags[k]);
+    if (s.castTime) o.ct = s.castTime;
+    if (s.baseEffectiveness) o.be = s.baseEffectiveness;
+    if (s.incrementalEffectiveness) o.ie = s.incrementalEffectiveness;
+    if (s.weaponTypes) o.wt = Object.keys(s.weaponTypes);
+    if (s.stats) o.st = s.stats;
+    if (s.constantStats) o.cs = s.constantStats;
+    if (s.qualityStats) o.qs = Array.isArray(s.qualityStats) ? s.qualityStats : (s.qualityStats.Default || null);
+    if (s.statMap) {
+      o.sm = {};
+      for (const [k, v] of Object.entries(s.statMap)) { const c = cleanStat(v); if (c) o.sm[k] = c; }
+    }
+    if (s.baseMods) {
+      const bm = (Array.isArray(s.baseMods) ? s.baseMods : Object.values(s.baseMods)).map(cleanMod).filter(Boolean);
+      if (bm.length) o.bm = bm;
+    }
+    if (s.levels) {
+      // levels 1-30 as rows: the stat values, then the extra keys in lk order;
+      // statInterpolation kept once when every level has the same one
+      const list = Array.isArray(s.levels) ? s.levels.map((l, i) => [i + 1, l]) : Object.entries(s.levels).map(([k, l]) => [Number(k), l]);
+      const EXTRA = ['critChance', 'damageEffectiveness', 'baseMultiplier', 'attackSpeedMultiplier', 'attackTime', 'cooldown'];
+      const lk = EXTRA.filter(k => list.some(([, l]) => l && l[k] != null));
+      const round = v => typeof v === 'number' ? +v.toPrecision(7) : v;
+      const interp = new Set(list.map(([, l]) => JSON.stringify(l && l.statInterpolation || null)));
+      if (interp.size === 1) { const si = JSON.parse([...interp][0]); if (si && si.some(x => x !== 1)) o.si = si; }
+      o.lk = lk;
+      o.lv = [];
+      for (const [lvl, l] of list) {
+        if (!l || lvl > 30) continue;
+        const arr = Array.isArray(l) ? l : Object.keys(l).filter(k => /^\d+$/.test(k)).sort((a, b) => a - b).map(k => l[k]);
+        const row = arr.map(round).concat(lk.map(k => l[k] == null ? null : round(l[k])));
+        if (interp.size > 1) row.push(l.statInterpolation || null);
+        o.lv[lvl - 1] = row;
+      }
+      const firstRow = list.find(([, l]) => l);
+      o.nv = firstRow ? (Array.isArray(firstRow[1]) ? firstRow[1] : Object.keys(firstRow[1]).filter(k => /^\d+$/.test(k))).length : 0;
+      if (interp.size > 1) o.lsi = 1;
+    }
+    skills[id] = o;
+  }
+}
+const gemsRaw = load(D('Gems.lua'));
+const gems = {};
+for (const g of Object.values(gemsRaw)) {
+  if (!g.name || !g.grantedEffectId) continue;
+  gems[g.name] = { id: g.grantedEffectId, tags: Object.keys(g.tags || {}), max: g.naturalMaxLevel };
+  if (g.secondaryGrantedEffectId) gems[g.name].id2 = g.secondaryGrantedEffectId;
+}
+
+// ---------- mod line templates ----------
+// ModCache.lua maps every mod line PoB has seen (tree, uniques, mods) to its
+// parsed modifiers. Lines that differ only in their numbers share a
+// template; each number in the parsed mods points at the line's number it
+// came from (with a constant factor), so any roll of the line can be parsed.
+const cache = load(D('ModCache.lua'));
+const NUM = /\d+(?:\.\d+)?/g;
+const groups = new Map();
+for (const [line, v] of Object.entries(cache)) {
+  if (!Array.isArray(v) || !Array.isArray(v[0]) || !v[0].length) continue;
+  if (v[1] && String(v[1]).trim()) continue;          // only partly understood
+  const key = line.replace(NUM, '#');
+  const nums = (line.match(NUM) || []).map(Number);
+
+  const mods = v[0].map(cleanMod);
+  if (mods.some(m => !m)) continue;
+  if (!groups.has(key)) groups.set(key, []);
+  groups.get(key).push({ nums, mods });
+}
+// numeric leaves of a mod: [pathArray, value]
+function leaves(obj, pre = [], out = []) {
+  if (typeof obj === 'number') out.push([pre, obj]);
+  else if (obj && typeof obj === 'object') for (const [k, v] of Object.entries(obj)) leaves(v, pre.concat(k), out);
+  return out;
+}
+const getAt = (o, p) => p.reduce((a, k) => (a == null ? a : a[k]), o);
+const templates = {};
+let tplCount = 0, refCount = 0;
+for (const [key, entries] of groups) {
+  // all entries must share the same mod shape
+  const first = entries[0];
+  const shape = JSON.stringify(first.mods.map(m => leaves(m).map(l => l[0].join('.'))));
+  const same = entries.filter(e => JSON.stringify(e.mods.map(m => leaves(m).map(l => l[0].join('.')))) === shape &&
+    JSON.stringify(e.mods.map(m => m.n)) === JSON.stringify(first.mods.map(m => m.n)));
+  const refs = [];   // [modIndex, path, numIndex, factor]
+  first.mods.forEach((m, mi) => {
+    for (const [p, v] of leaves(m)) {
+      if (p[0] === 'f' || p[0] === 'k') continue;      // flags
+      let best = null;
+      for (let j = 0; j < first.nums.length && !best; j++) {
+        const n = first.nums[j];
+        if (!n) continue;
+        const f = v / n;
+        if (!isFinite(f) || f === 0) continue;
+        // a factor has to hold for every other roll of the line too
+        const ok = same.every(e => Math.abs(getAt(e.mods[mi], p) - e.nums[j] * f) < 1e-6 * Math.max(1, Math.abs(e.nums[j] * f)));
+        const varies = same.some(e => e.nums[j] !== first.nums[j]);
+        if (ok && (varies || f === 1 || f === -1)) best = [mi, p, j, +f.toPrecision(10)];
+      }
+      if (best) refs.push(best);
+    }
+  });
+  templates[key] = refs.length ? { m: first.mods, r: refs } : { m: first.mods };
+  tplCount++; refCount += refs.length;
+}
+
+const out = {
+  source: 'Path of Building Community data (MIT), game data (c) Grinding Gear Games',
+  modFlag: ModFlag, keywordFlag: KeywordFlag, skillTypes: SkillTypeMap,
+  constants, bases, gems, skills, statMap, templates,
+};
+const js = `window.GAME_DATA = ${JSON.stringify(out)};\nif (typeof module !== 'undefined') module.exports = window.GAME_DATA;\n`;
+fs.writeFileSync(path.join(ROOT, 'src', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));
+console.log('bases', Object.keys(bases).length, 'skills', Object.keys(skills).length, 'gems', Object.keys(gems).length,
+  'stat map', Object.keys(statMap).length, 'templates', tplCount, 'refs', refCount, (js.length / 1024).toFixed(0) + ' KB');

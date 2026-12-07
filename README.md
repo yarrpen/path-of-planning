@@ -23,6 +23,39 @@ Rebuild it with `npm run build:html`.
 - **Left click** a node to make it a target. Click again to remove it.
 - **Right click** a node to avoid it. Paths will route around it.
 - **Click another class's start** (or use the Class dropdown) to switch class.
+- **Ascendancy and Bloodline**: pick them under the Class dropdown. The chosen
+  ascendancy shows in its own bubble left of the tree, with the game's art,
+  and the Bloodline (the ascendancies you get from pinnacle bosses: Aul,
+  Farrul, Olroth, the Trialmaster's Chaos Bloodline, Catarina, Oshabi, the
+  Nameless one, Lycia, Delirious, Breachlord, Saresh, Velka, Abyssal) in a
+  bubble below it. Click their nodes like any other: the path from the
+  ascendancy's start is taken for you, "choose one" nodes (Ascendant,
+  Reliquarian) keep one option, and the panel counts ascendancy points out of
+  8 (Bloodline nodes use the same 8). The legacy Warden, Warlock and Primalist
+  Bloodlines are left out, as Path of Building does.
+- **Character** (passive tree): level, **Items**, **Skills**, the main skill,
+  and basic numbers worked out from the tree, items and gems: life, energy
+  shield, mana, armour (with damage reduction against a 1,000 hit), evasion
+  (chance to evade a level 83 monster), resistances, block, spell
+  suppression, attributes, and the main skill's average hit, speed, crit,
+  chance to hit and hit DPS. The calculation follows the game's order: flat
+  values first, all "increased" summed into one multiplier, each "more"
+  multiplying on its own, conversion and "gained as" before scaling (so
+  converted damage counts modifiers to both types), mitigation last. Auras
+  and heralds in enabled socket groups count (switch that off under Options),
+  as can full power, frenzy and endurance charges.
+  - **Items**: every slot plus the jewels in your allocated sockets. Paste an
+    item's text: in game hover it and press Ctrl+C, or copy it from Path of
+    Building or the trade site. The preview shows its weapon damage or
+    defences and greys out lines the calculator doesn't understand.
+    "Allocates X" anointments add that notable.
+  - **Skills**: socket groups like Path of Building's, with gem levels and
+    quality. Gem names autocomplete.
+  - Basic on purpose: ailments and damage over time, triggers, minions and
+    totems, curses, flasks, enemy resistances and conditional bonuses ("while
+    on low life", "if you've killed recently") aren't counted. "Not counted"
+    lists every such line. Mod parsing, item bases and gem data come from
+    Path of Building Community's data (MIT), so they're as current as PoB's.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.
 - The side panel's **Stat totals** adds up every allocated passive's bonuses
   (for example all the "% increased maximum Life" in one line), with keystones
@@ -66,15 +99,17 @@ Rebuild it with `npm run build:html`.
   targets and any imported build. Ctrl+Z undoes either.
 - **Import file / Export build** load and save a `.json` file. **Copy PoB code**
   puts a Path of Building code on the clipboard (in PoB: Import/Export Build >
-  Import from code). It holds the tree, mastery choices and your cluster jewels,
+  Import from code). It holds the tree, ascendancy and Bloodline, mastery
+  choices, your items, jewels, skills and level, and your cluster jewels,
   so cluster sizes and notables come back exactly. Jewels you set up by hand get
   stand-in enchants and notables with the same shape. PoB has no atlas tree, so
   on the atlas the button copies the official atlas link instead. Your current plan is also saved automatically.
 - **Paste link / code** accepts:
   - Path of Building codes ("Generate" in PoB's Import/Export tab) and PoB share
     links: pobb.in, pastebin.com, poe.ninja/pob, pob.codes, rentry, poedb, maxroll.
-    The planner loads the build's active passive tree. Ascendancy nodes are
-    skipped, and PoB builds carry no atlas tree. Cluster jewels come in
+    The planner loads the build's active passive tree with its ascendancy and
+    Bloodline, plus the build's level, equipped items, jewels and skills (the
+    active item set and skill set). PoB builds carry no atlas tree. Cluster jewels come in
     as real expansions (see Cluster jewels below), sized from the build's items. Share links
     download in the Windows app; in the browser version paste the code instead.
   - poe.ninja atlas tree links (`https://poe.ninja/poe1/atlas-trees/<league>/tree/<code>`)
@@ -201,8 +236,9 @@ only be taken next to an allocated node of their cluster (never pathed
 through), and an allocated atlas gateway lets you take nodes next to its
 partner gateway.
 
-Not included: ascendancy trees, cluster jewel sub-trees, bloodline/alternate
-ascendancies and anointment-only nodes.
+Ascendancy trees aren't part of this search: each is a tree of its own, so
+the planner takes the path from the ascendancy's start to every node you
+pick.
 
 ## Tree data
 
@@ -210,6 +246,15 @@ Data comes from Grinding Gear Games' official exports:
 
 - Passive tree: `grindinggear/skilltree-export`, tag 3.30.0 (labelled "3.30.0 preview", 2026-11-12)
 - Atlas tree: `grindinggear/atlastree-export`, commit "3.30.0c" (2026-11-19)
+
+Items and calculations use Path of Building Community's data (MIT licence;
+game data (c) Grinding Gear Games): item bases, gems and their per-level
+stats, the stat-to-modifier map, and ModCache.lua, PoB's parsed form of
+every mod line it knows. Lines that differ only in their numbers share a
+template, so any roll of a known line is understood. To update, check out
+PathOfBuildingCommunity/PathOfBuilding and run
+`npm run gamedata -- <path to PathOfBuilding/src>`. The Lua files are read
+as data (`scripts/luadata.js`), never run.
 
 To update for a new patch, put the new `data.json` files in `raw/` and the
 sprite sheets in `raw/assets/` (then run `python3 scripts/convert-assets.py`) (adjust the

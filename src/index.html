@@ -30,14 +30,36 @@
       <div id="version" class="muted small"></div>
 
       <section id="classRow">
-        <label for="classSelect">Class</label>
-        <select id="classSelect"></select>
+        <div class="classLine"><label for="classSelect">Class</label>
+        <select id="classSelect"></select></div>
+        <div class="classLine"><label for="ascSelect">Ascendancy</label>
+        <select id="ascSelect"></select></div>
+        <div class="classLine"><label for="bloodSelect" title="Bloodline ascendancies, unlocked by defeating pinnacle bosses (Aul, Farrul, the Trialmaster...). They share your 8 ascendancy points.">Bloodline</label>
+        <select id="bloodSelect"></select></div>
       </section>
 
       <section class="points">
         <div class="pointsLine"><span id="pointsUsed">0</span><span class="muted"> / <span id="pointsTotal">0</span> points</span></div>
         <div class="bar"><div id="pointsBar"></div></div>
+        <div id="ascPoints" class="small ascPoints" hidden></div>
         <div id="solverStatus" class="muted small"></div>
+      </section>
+
+      <section id="charSection" hidden>
+        <div class="sectionHead"><h3>Character</h3><label class="small">Level <input id="charLevel" type="number" min="1" max="100" class="lvlIn"></label></div>
+        <div class="buttons"><button id="itemsBtn">Items</button><button id="skillsBtn">Skills</button></div>
+        <label class="mainSkill small">Main skill <select id="mainSkill"></select></label>
+        <div id="calcOut" class="calcOut"></div>
+        <details class="calcCfg"><summary class="small">Options</summary>
+          <label class="small" title="Auras and heralds in enabled socket groups apply to you"><input type="checkbox" id="cfgAuras"> Count my auras and heralds</label>
+          <label class="small"><input type="checkbox" id="cfgPower"> Power charges (3)</label>
+          <label class="small"><input type="checkbox" id="cfgFrenzy"> Frenzy charges (3)</label>
+          <label class="small"><input type="checkbox" id="cfgEndurance"> Endurance charges (3)</label>
+        </details>
+        <details id="calcMissing" class="calcCfg" hidden><summary class="small">Not counted <span id="calcMissingCount" class="muted"></span></summary>
+          <p class="muted small">Basic calculations: conditional bonuses, triggers, ailments, minions, flasks and curses aren't modelled yet.</p>
+          <ul id="calcMissingList" class="missList"></ul>
+        </details>
       </section>
 
       <section>
@@ -131,6 +153,30 @@
       <div class="buttons"><button id="jwSave">Save</button><button id="jwRemove">Remove jewel</button><button id="jwCancel">Cancel</button></div>
     </div>
   </div>
+  <div id="itDialog" class="hkDialog" hidden>
+    <div class="hkBox itBox" role="dialog" aria-labelledby="itTitle">
+      <h3 id="itTitle">Items</h3>
+      <div class="itCols">
+        <ul id="itSlots" class="itSlots"></ul>
+        <div class="itEdit">
+          <div class="small"><b id="itSlotName"></b></div>
+          <textarea id="itText" rows="9" spellcheck="false" placeholder="Paste the item text (in game: hover the item, Ctrl+C)"></textarea>
+          <div class="buttons"><button id="itSave" class="primary">Save to this slot</button><button id="itClear">Empty slot</button></div>
+          <div id="itPreview" class="itPreview"></div>
+        </div>
+      </div>
+      <div class="buttons" style="margin-top:10px"><button id="itClose">Close</button></div>
+    </div>
+  </div>
+  <div id="skDialog" class="hkDialog" hidden>
+    <div class="hkBox skBox" role="dialog" aria-labelledby="skTitle">
+      <h3 id="skTitle">Skills</h3>
+      <p class="muted small">Socket groups, like in Path of Building. Pick the main skill in the Character panel. Auras and heralds in enabled groups count toward your stats.</p>
+      <div id="skGroups"></div>
+      <datalist id="gemList"></datalist>
+      <div class="buttons" style="margin-top:10px"><button id="skAdd">Add socket group</button><button id="skClose">Close</button></div>
+    </div>
+  </div>
   <div id="hkDialog" class="hkDialog" hidden>
     <div class="hkBox" role="dialog" aria-labelledby="hkTitle">
       <h3 id="hkTitle">Hotkey settings</h3>
@@ -149,6 +195,9 @@
   <script src="treelink.js"></script>
   <script src="clusters.js"></script>
   <script src="steps.js"></script>
+  <script src="data/game.js"></script>
+  <script src="calc.js"></script>
+  <script src="buildpanel.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -30,7 +30,12 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; le
   border-radius: 6px; cursor: pointer; font-weight: 600; }
 .tab.active { color: var(--bg); background: var(--gold); border-color: var(--gold); }
 #version { margin-top: 6px; }
-#classRow { display: flex; align-items: center; gap: 10px; }
+#classRow { display: flex; flex-direction: column; gap: 6px; }
+.classLine { display: flex; align-items: center; gap: 10px; }
+.classLine label { width: 78px; flex: none; }
+.classLine select { flex: 1; min-width: 0; }
+.ascPoints { color: #c9a35c; margin-top: 4px; }
+.ascPoints.over { color: #e5534b; }
 select, input[type=search] { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; font: inherit; }
 #classSelect { flex: 1; }
@@ -146,3 +151,45 @@ input[type=search] { width: 100%; }
 #altBanner .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 #altBanner button.primary { background: var(--gold); color: #1a1306; border-color: var(--gold); }
 #altBanner button[hidden] { display: none; }
+
+/* Character panel */
+.lvlIn { width: 56px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.mainSkill { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.mainSkill select { flex: 1; min-width: 0; }
+.calcOut { margin-top: 8px; }
+.cHead { font-weight: 700; color: var(--gold); margin: 8px 0 2px; font-size: 13px; }
+.cRow { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,.04); }
+.cRow b { font-weight: 600; text-align: right; }
+.cNote { margin-top: 3px; }
+.rFire { color: #e0784a; } .rCold { color: #6f9de0; } .rLight { color: #e0d05a; } .rChaos { color: #d05fb0; }
+.calcCfg { margin-top: 8px; }
+.calcCfg label { display: block; margin: 3px 0; }
+.missList { list-style: none; padding: 0; margin: 4px 0 0; max-height: 220px; overflow: auto; font-size: 12px; }
+.missList li { padding: 2px 0; }
+.itBox { width: min(860px, 96vw); max-height: 92vh; overflow: auto; }
+.itCols { display: flex; gap: 14px; }
+.itSlots { list-style: none; margin: 0; padding: 0; width: 250px; flex: none; max-height: 70vh; overflow: auto; }
+.itSlots li { padding: 5px 8px; border-radius: 6px; cursor: pointer; display: flex; flex-direction: column; font-size: 12px; }
+.itSlots li:hover { background: var(--panel2); }
+.itSlots li.sel { background: var(--panel2); outline: 1px solid var(--gold); }
+.itSlots li.off { opacity: .6; }
+.itSlots .slot { color: var(--muted); font-size: 11px; }
+.itEdit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.itEdit textarea, #skGroups input { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: 12px Consolas, monospace; }
+.itEdit textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.itPreview { background: #0f1116; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 13px; text-align: center; }
+.iTitle { font-weight: 700; margin-bottom: 4px; }
+.iSep { border-top: 1px solid var(--line); margin: 6px 0; }
+.iMod { color: #8888ff; } .iMod.imp { color: #8888ff; } .iMod.unk { color: #6b717d; text-decoration: line-through dotted; } .iMod.corrupt { color: #d20000; }
+.skBox { width: min(640px, 96vw); max-height: 92vh; overflow: auto; }
+.skGroup { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.skGroup.off { opacity: .6; }
+.skHead { display: flex; align-items: center; gap: 8px; }
+.skHead .gLabel { flex: 1; }
+.skGems { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.skGems th { text-align: left; font-weight: 400; }
+.skGems td { padding: 2px 3px; }
+.skGems .name { width: 100%; box-sizing: border-box; }
+.skGems .name.bad { border-color: var(--avoid); }
+.skGems .lvl, .skGems .q { width: 52px; }
+@media (max-width: 700px) { .itCols { flex-direction: column; } .itSlots { width: auto; max-height: 30vh; } }

@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
+// Bloodlines Path of Building also hides: no longer obtainable.
+const LEGACY_ASC = new Set(['Warden', 'Warlock', 'Primalist']);
 const ANGLES16 = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
 const ANGLES40 = [0, 10, 20, 30, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 130, 135, 140, 150, 160, 170,
   180, 190, 200, 210, 220, 225, 230, 240, 250, 260, 270, 280, 290, 300, 310, 315, 320, 330, 340, 350];
@@ -26,7 +28,8 @@ function convert(file, kind, version) {
     const g = groups[n.group];
     if (!g) continue;
     if (kind === 'passive') {
-      if (n.ascendancyName || n.isBloodline || n.isProxy || g.isProxy || n.isBlighted) continue;
+      if (n.ascendancyName && LEGACY_ASC.has(n.ascendancyName)) continue;
+      if (n.isProxy || g.isProxy || n.isBlighted) continue;
       if (n.expansionJewel && n.expansionJewel.parent) continue;
     }
     if (kind === 'atlas' && n.isMastery) {
@@ -58,6 +61,12 @@ function convert(file, kind, version) {
       s: n.stats || [],
     };
     if (n.classStartIndex !== undefined) o.cls = n.classStartIndex;
+    if (n.ascendancyName) {
+      o.asc = n.ascendancyName;
+      if (n.isAscendancyStart) { o.type = 'ascStart'; o.name = n.name; }
+      if (n.isMultipleChoice) o.mc = 1;
+      if (n.isMultipleChoiceOption) o.mco = 1;
+    }
     if (n.masteryEffects) o.choices = n.masteryEffects.map(e => ({ id: e.effect, s: e.stats }));
     if (n.variantEffects) o.choices = n.variantEffects.map(e => ({ id: e.effect, s: e.stats }));
     if (n.reminderText) o.rem = n.reminderText;
@@ -73,6 +82,7 @@ function convert(file, kind, version) {
 
   const edgeSet = new Set();
   const edges = [];
+  const ascEdges = [];
   for (const [id, n] of keep) {
     for (const t of [...(n.out || []), ...(n.in || [])]) {
       if (!keep.has(t) || t === id) continue;
@@ -80,6 +90,12 @@ function convert(file, kind, version) {
       const k = a < b ? a + ',' + b : b + ',' + a;
       if (edgeSet.has(k)) continue;
       edgeSet.add(k);
+      const ascA = out[a].asc, ascB = out[b].asc;
+      if (ascA || ascB) {
+        // ascendancy trees are separate: no link to the class start
+        if (ascA && ascA === ascB) ascEdges.push([Math.min(a, b), Math.max(a, b)]);
+        continue;
+      }
       edges.push([Math.min(a, b), Math.max(a, b)]);
     }
   }
@@ -95,6 +111,47 @@ function convert(file, kind, version) {
   const grp = {};
   for (const o of out) {
     if (!grp[o.g]) grp[o.g] = { x: groups[o.g].x, y: groups[o.g].y };
+  }
+  // Ascendancy trees: the game shows them in their own window. Here the
+  // chosen class ascendancy sits in a bubble left of the tree and the chosen
+  // Bloodline in a bubble below it; every ascendancy of a kind shares its
+  // bubble (only the chosen one is drawn). Bubbles are centred on the
+  // ascendancy's start node, like the game's ascendancy art.
+  let ascendancies;
+  let bounds = [src.min_x, src.min_y, src.max_x, src.max_y];
+  if (kind === 'passive') {
+    const main = out.filter(o => !o.asc);
+    const minX = Math.min(...main.map(o => o.x)), maxX = Math.max(...main.map(o => o.x));
+    const minY = Math.min(...main.map(o => o.y)), maxY = Math.max(...main.map(o => o.y));
+    const bubbleR = 800;
+    const centres = { class: [minX - bubbleR - 700, -bubbleR - 250], bloodline: [minX - bubbleR - 700, bubbleR + 250] };
+    ascendancies = [];
+    const classOf = {};
+    src.classes.forEach((c, ci) => c.ascendancies.forEach((a, ai) => { classOf[a.id] = { cls: ci, index: ai + 1, name: a.name }; }));
+    const bloodlineOf = {};
+    (src.alternate_ascendancies || []).forEach((a, i) => { bloodlineOf[a.id] = { index: i + 1, name: a.name }; });
+    const names = [...new Set(out.filter(o => o.asc).map(o => o.asc))];
+    for (const name of names) {
+      const list = out.filter(o => o.asc === name);
+      const start = list.find(o => o.type === 'ascStart');
+      const bl = bloodlineOf[name];
+      const [cx, cy] = bl ? centres.bloodline : centres.class;
+      const dx = cx - start.x, dy = cy - start.y;
+      const movedGroups = new Set();
+      for (const o of list) {
+        o.x = Math.round((o.x + dx) * 10) / 10; o.y = Math.round((o.y + dy) * 10) / 10;
+        if (!movedGroups.has(o.g)) { movedGroups.add(o.g); grp[o.g] = { x: groups[o.g].x + dx, y: groups[o.g].y + dy }; }
+      }
+      const radius = Math.max(...list.map(o => Math.hypot(o.x - cx, o.y - cy))) + 120;
+      const info = bl ? { id: name, name: bl.name, bloodline: true, index: bl.index }
+        : { id: name, name: (classOf[name] || {}).name || name, cls: (classOf[name] || {}).cls, index: (classOf[name] || {}).index };
+      info.start = index.get(String(start.id));
+      info.x = cx; info.y = cy; info.r = Math.round(radius);
+      ascendancies.push(info);
+    }
+    ascendancies.sort((a, b) => (a.bloodline ? 1 : 0) - (b.bloodline ? 1 : 0) || (a.cls ?? 99) - (b.cls ?? 99) || a.index - b.index);
+    const all = out;
+    bounds = [Math.min(...all.map(o => o.x)) - 400, Math.min(minY, centres.class[1] - bubbleR) - 400, maxX + 400, Math.max(maxY, centres.bloodline[1] + bubbleR) + 400];
   }
 
   let startIndex = null;
@@ -142,7 +199,8 @@ function convert(file, kind, version) {
   // pixel covers 1/zoom tree units. Only icons used by kept nodes are listed.
   const SHEETS = kind === 'passive'
     ? ['normalActive', 'normalInactive', 'notableActive', 'notableInactive', 'keystoneActive', 'keystoneInactive',
-      'masteryInactive', 'masteryActiveSelected', 'frame']
+      'masteryInactive', 'masteryActiveSelected', 'frame', 'ascendancy',
+      ...Object.keys(src.sprites).filter(k => /Bloodline$/.test(k))]
     : ['normalActive', 'normalInactive', 'notableActive', 'notableInactive', 'keystoneActive', 'keystoneInactive',
       'wormholeActive', 'wormholeInactive', 'mastery', 'frame'];
   const used = new Set();
@@ -156,7 +214,7 @@ function convert(file, kind, version) {
     const file = sheet.filename.split('/').pop().split('?')[0].replace(/\.(png|jpg)$/, '.webp');
     const coords = {};
     for (const [name, c] of Object.entries(sheet.coords)) {
-      if (key === 'frame' || key.startsWith('wormhole') || used.has(name)) coords[name] = [c.x, c.y, c.w, c.h];
+      if (key === 'frame' || key.startsWith('wormhole') || used.has(name) || (/^(ascendancy|\w+Bloodline)$/.test(key) && /^(Classes|AscendancyFrame|AscendancyMiddle)/.test(name))) coords[name] = [c.x, c.y, c.w, c.h];
     }
     sprites.sheets[key] = { file, w: sheet.w, h: sheet.h, coords };
   }
@@ -213,7 +271,9 @@ function convert(file, kind, version) {
     points: src.points.totalPoints,
     classes: kind === 'passive' ? src.classes.map(c => c.name) : [],
     radii: constants.orbitRadii,
-    bounds: [src.min_x, src.min_y, src.max_x, src.max_y],
+    bounds,
+    ascendancies,
+    ascEdges,
     groups: grp,
     nodes: out,
     edges,
