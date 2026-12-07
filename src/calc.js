@@ -36,8 +36,8 @@
     let tpl = G.templates[line.replace(NUM, '#')];
     // older item text says "nearby Enemies" where the game now says
     // "Enemies within # metres"
-    if (!tpl && /^nearby enemies /i.test(line)) {
-      const alt = parseLine(line.replace(/^nearby enemies /i, 'Enemies within 0 metres '));
+    if (!tpl && /^(you and )?nearby (enemies|allies) /i.test(line)) {
+      const alt = parseLine(line.replace(/^(you and )?nearby (enemies|allies) /i, (_, you, who) => (you ? 'You and ' + who.toLowerCase() : who[0].toUpperCase() + who.slice(1).toLowerCase()) + ' within 0 metres '));
       lineCache.set(line, alt);
       return alt;
     }
@@ -412,6 +412,7 @@
         if (map.mult) v = v * map.mult;
         if (mm.n === 'SkillData') { const key = mm.v && mm.v.key; if (key) data[key] = (mm.v.value !== undefined && mm.v.value !== null) ? mm.v.value : v; continue; }
         if (mm.v === undefined || mm.v === null) mm.v = v;
+        else if (mm.t === 'LIST' && mm.v && mm.v.mod && (mm.v.mod.value === undefined || mm.v.mod.value === null)) mm.v.mod.value = v;
         mm.src = s.name;
         mods.push(mm);
       }
@@ -527,7 +528,9 @@
       if (sups.some(n => /Generosity/.test(n))) continue;
       for (const g of activeGems(grp)) {
         const sk = G.skills[g.skillId];
-        if (!(sk.ty || []).includes('HasReservation') || (sk.ty || []).includes('Minion')) continue;
+        const isMinion = (sk.ty || []).includes('Minion');
+        // reserved auras/heralds, and minion skills' buffs to you (golems)
+        if (isMinion ? cfg.minionBuffs === false : !(sk.ty || []).includes('HasReservation')) continue;
         const st = skillStats(g.skillId, g.level, g.quality);
         let any = false;
         for (const m of st.mods) {
@@ -541,6 +544,28 @@
         if (any) buffs.push(sk.name);
       }
     }
+    // minions: how many you have (for "per minion" mods), their life and
+    // resistances, and Animate Guardian with its own gear
+    const minions = summonMinions(db, cfg, input.groups || [], input.guardian || {}, input.level || 1);
+    // auras from items: "You and Allies within X metres" (and every ally
+    // aura on your Animated Guardian's gear) apply to you, scaled by your
+    // increased effect of buffs/auras on you
+    {
+      const c0 = { flags: 0, keywordFlags: 0, config: cfg, skipped: new Set() };
+      const self = (1 + db.sum('INC', c0, 'BuffEffectOnSelf', 'AuraEffectOnSelf') / 100) * db.more(c0, 'BuffEffectOnSelf', 'AuraEffectOnSelf');
+      const auras = db.mods.filter(m => m.n === 'ExtraAura' && m.t === 'LIST' && m.v && m.v.mod && !m.v.onlyAllies && !m.fromAlly)
+        .concat(minions.guardianAuras || []);
+      for (const m of auras) {
+        const pm = m.v.mod;
+        const mm = fromPobMod(pm);
+        mm.g = (mm.g || []).filter(t => !(t && t.type === 'GlobalEffect'));
+        if (!mm.g.length) delete mm.g;
+        if (typeof mm.v === 'number' && mm.t !== 'FLAG') mm.v *= self;
+        db.add(mm, m.src);
+      }
+    }
+    // "Condition:X" flags set by buffs (golems) count as conditions
+    for (const m of db.mods) if (m.t === 'FLAG' && /^Condition:/.test(m.n) && !m.g) cfg.conditions[m.n.slice(10)] = true;
     // weapons and dual wielding
     const w1 = items['Weapon 1'] && items['Weapon 1'].weapon;
     const w2item = items['Weapon 2'];
@@ -609,6 +634,7 @@
     out.skill = null;
     const gems = ((input.skill && input.skill.gems) || []).filter(g => g.enabled !== false && G.skills[g.skillId]);
     const active = gems.find(g => !G.skills[g.skillId].sup && (input.skill.activeId ? g.skillId === input.skill.activeId : true));
+    out.minions = { list: minions.list, total: minions.manual ? cfg.minionCount : minions.total, counted: minions.total, manual: minions.manual, guardian: minions.guardian };
     const enemy = buildEnemy(db, cfg, out, input.groups || [], notCounted);
     out.enemy = enemy.summary;
     if (active) out.skill = offence(active, gems.filter(g => G.skills[g.skillId].sup), { db, out, cfg, w1, w2, shield, classIndex: input.classIndex, notCounted, enemy });
@@ -624,6 +650,86 @@
     if (evasion <= 0) return 100;
     const raw = accuracy / (accuracy + Math.pow(evasion / 5, 0.9)) * 125;
     return Math.max(5, Math.min(100, Math.round(raw)));
+  }
+
+  // Animate Guardian wears these (no rings, amulet, belt or flasks)
+  const GUARDIAN_SLOTS = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots'];
+  // ---------- minions ----------
+  // Counts each minion skill's limit like PoB (the limit stat with your and
+  // the skill's mods), works out minion life from the monster life tables,
+  // and builds Animate Guardian from the gear you give it.
+  function summonMinions(db, cfg, groups, guardianItems, charLevel) {
+    const K = G.constants;
+    const counts = {};
+    const list = [];
+    let guardian = null;
+    const guardianAuras = [];
+    const lifeTable = md => md.ls === 'AltLife1' ? K.monsterLife[1] : md.ls === 'AltLife2' ? K.monsterLife[2] : md.sp ? K.monsterLife[0] : K.allyLife;
+    for (const grp of groups) {
+      if (grp.enabled === false) continue;
+      const sups = supportGems(grp).map(g => skillStats(g.skillId, g.level, g.quality)).filter(Boolean);
+      for (const g of activeGems(grp)) {
+        const sk = G.skills[g.skillId];
+        const bf = sk.bf || [];
+        const spectre = bf.includes('spectre');
+        const types = spectre ? (g.minion ? [g.minion] : []) : (sk.ml || []);
+        const type = types.includes(g.minion) ? g.minion : types[0];
+        const md = type && G.minions[type];
+        if (!md || md.h) continue;
+        const st = skillStats(g.skillId, g.level, g.quality);
+        const sdb = new ModDB();
+        sdb.mods = db.mods.slice();
+        sdb.addAll(st.mods, sk.name);
+        for (const x of sups) sdb.addAll(x.mods, x.skill.name);
+        const sctx = { flags: 0, keywordFlags: 0, skillTypes: new Set(sk.ty || []), skillName: sk.name, skillId: g.skillId, config: cfg, skipped: new Set() };
+        const limit = md.lim || (spectre ? 'ActiveSpectreLimit' : (st.mods.find(m => /^Active\w+Limit$/.test(m.n)) || {}).n);
+        const count = limit ? Math.max(0, Math.floor(sdb.calc(sctx, limit) * sdb.more(sctx, 'ActiveMinionLimit'))) : 1;
+        const key = limit || g.skillId + ':' + type;
+        const c = counts[key] = counts[key] || { total: 0, nonVaal: 0, permanent: 0 };
+        c.total = Math.max(c.total, count);
+        if (!(sk.ty || []).includes('Vaal')) c.nonVaal = Math.max(c.nonVaal, count);
+        if (bf.includes('permanentMinion')) c.permanent = Math.max(c.permanent, count);
+        // the minion itself
+        const level = Math.max(1, Math.min(100, st.data.minionLevel || st.extra.levelRequirement || levelReqGuess(st.level)));
+        const mdb = new ModDB();
+        const table = lifeTable(md) || [];
+        mdb.add({ n: 'Life', t: 'BASE', v: Math.floor((table[level - 1] || 0) * md.life) }, 'Base');
+        if (md.es) mdb.add({ n: 'EnergyShield', t: 'BASE', v: Math.floor(Math.floor((table[level - 1] || 0) * md.life) * md.es * 0.4) }, 'Base');
+        mdb.add({ n: 'Armour', t: 'BASE', v: Math.round(((K.monsterArmour || [])[level - 1] || 0) * (md.ar || 1)) }, 'Base');
+        ['Fire', 'Cold', 'Lightning', 'Chaos'].forEach((r, i) => mdb.add({ n: r + 'Resist', t: 'BASE', v: md.res[i] }, 'Base'));
+        for (const m of sdb.mods) if (m.n === 'MinionModifier' && m.t === 'LIST' && m.v && m.v.mod) {
+          const t = tagsMultiplier(m, sctx);
+          if (!t.skip) mdb.add(fromPobMod(m.v.mod), m.src);
+        }
+        const isGuardian = type === 'AnimatedArmour' && sk.mis;
+        const gear = [];
+        if (isGuardian) for (const [slot, it] of Object.entries(guardianItems)) {
+          if (!it) continue;
+          gear.push(it.name || it.base);
+          for (const m of it.global || []) {
+            if (m.n === 'ExtraAura' && m.t === 'LIST' && m.v && m.v.mod) { guardianAuras.push(Object.assign({}, m, { src: (it.name || it.base) + ' (Animated Guardian)' })); continue; }
+            mdb.add(m, it.name || it.base);
+          }
+          if (it.armour) for (const k of ['Armour', 'Evasion', 'EnergyShield']) if (it.armour[k]) mdb.add({ n: k, t: 'BASE', v: it.armour[k] }, it.name || it.base);
+        }
+        const mctx = { flags: 0, keywordFlags: 0, config: { conditions: {}, enemyConditions: {}, multipliers: {} }, skipped: new Set() };
+        const res = ['Fire', 'Cold', 'Lightning', 'Chaos'].map(r => Math.min(75 + mdb.sum('BASE', mctx, r + 'ResistMax'),
+          Math.round(mdb.sum('BASE', mctx, r + 'Resist', ...(r === 'Chaos' ? [] : ['ElementalResist'])))));
+        const entry = { name: md.name, skill: sk.name, count, level, life: Math.round(mdb.calc(mctx, 'Life')), energyShield: Math.round(mdb.calc(mctx, 'EnergyShield')),
+          armour: Math.round(mdb.calc(mctx, 'Armour', 'Defences')), res, gear: isGuardian ? gear : undefined };
+        if (isGuardian) guardian = entry;
+        list.push(entry);
+      }
+    }
+    let total = 0, nonVaal = 0, permanent = 0;
+    for (const c of Object.values(counts)) { total += c.total; nonVaal += c.nonVaal; permanent += c.permanent; }
+    const m = cfg.multipliers = cfg.multipliers || {};
+    const manual = typeof cfg.minionCount === 'number' && cfg.minionCount > 0;
+    m.SummonedMinion = manual ? cfg.minionCount : total;
+    m.NonVaalSummonedMinion = manual ? cfg.minionCount : nonVaal;
+    m.PermanentMinion = manual ? cfg.minionCount : permanent;
+    if (total) cfg.conditions.HaveMinion = true;
+    return { list, total, guardian, guardianAuras, manual };
   }
 
   // ---------- the enemy ----------
@@ -948,6 +1054,7 @@
     }
     // skills: socket groups
     const groups = [];
+    let guardianSet = null;
     const skillsTag = xml.match(/<Skills\b([^>]*)>([\s\S]*?)<\/Skills>/);
     if (skillsTag) {
       const sa = attrsOf(skillsTag[1]);
@@ -960,9 +1067,21 @@
           const g = attrsOf(x[1]);
           let skillId = g.skillId;
           if (!skillId || !G.skills[skillId]) { const byName = G.gems[g.nameSpec] || G.gems[(g.nameSpec || '') + ' Support']; if (byName) skillId = byName.id; }
-          return { name: g.nameSpec || '', skillId, level: Number(g.level) || 20, quality: Number(g.quality) || 0, enabled: g.enabled !== 'false' };
+          if (g.skillMinionItemSet) guardianSet = guardianSet || g.skillMinionItemSet;
+          const gem = { name: g.nameSpec || '', skillId, level: Number(g.level) || 20, quality: Number(g.quality) || 0, enabled: g.enabled !== 'false' };
+          if (g.skillMinion) gem.minion = g.skillMinion;
+          return gem;
         });
         groups.push({ label: a.label || '', slot: a.slot || '', enabled: a.enabled !== 'false', mainActive: Number(a.mainActiveSkill) || 1, source: a.source || '', gems });
+      }
+    }
+    // Animate Guardian's gear: the item set its gem points at
+    const guardian = {};
+    if (guardianSet && itemsTag) {
+      const set = [...itemsTag[2].matchAll(/<ItemSet\b([^>]*)>([\s\S]*?)<\/ItemSet>/g)].find(x => attrsOf(x[1]).id === guardianSet);
+      if (set) for (const sm of set[2].matchAll(/<Slot\b([^>]*)\/>/g)) {
+        const a = attrsOf(sm[1]);
+        if (a.itemId && a.itemId !== '0' && GUARDIAN_SLOTS.includes(a.name) && items[a.itemId]) guardian[a.name] = items[a.itemId];
       }
     }
     // regular jewels in tree sockets of the active tree (cluster jewels are
@@ -978,14 +1097,14 @@
       if (text && !/Cluster Jewel/.test(text)) sockets[a.nodeId] = text;
     }
     return { level: Number(build.level) || 90, className: build.className || '', ascendClassName: build.ascendClassName || '',
-      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets };
+      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets, guardian };
   }
 
   // The active skills of a socket group (supports left out).
   const activeGems = group => (group.gems || []).filter(g => g.enabled !== false && G.skills[g.skillId] && !G.skills[g.skillId].sup);
   const supportGems = group => (group.gems || []).filter(g => g.enabled !== false && G.skills[g.skillId] && G.skills[g.skillId].sup);
 
-  const api = { parseLine, parseItem, calculate, readPobBuild, skillStats, activeGems, supportGems, SLOT_NAMES };
+  const api = { parseLine, parseItem, calculate, readPobBuild, skillStats, activeGems, supportGems, SLOT_NAMES, GUARDIAN_SLOTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);

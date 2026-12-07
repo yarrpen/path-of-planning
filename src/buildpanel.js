@@ -20,7 +20,7 @@
     if (!st) return null;
     if (!st.build) st.build = { level: 90, items: {}, socketItems: {}, groups: [], main: 0, config: { auras: true } };
     const b = st.build;
-    b.items = b.items || {}; b.socketItems = b.socketItems || {}; b.groups = b.groups || []; b.config = b.config || { auras: true };
+    b.items = b.items || {}; b.socketItems = b.socketItems || {}; b.guardian = b.guardian || {}; b.groups = b.groups || []; b.config = b.config || { auras: true };
     return b;
   }
   const change = fn => { api.pushHistory(); fn(); api.save(); update(); };
@@ -37,6 +37,8 @@
       items[slot] = it;
       for (const e of [...it.implicits, ...it.explicits]) { const m = e.line.match(/^Allocates (.+)$/); if (m) anoints.push(m[1]); }
     }
+    const guardian = {};
+    for (const [slot, text] of Object.entries(b.guardian || {})) { const it = text && parse(text); if (it) guardian[slot] = it; }
     const sockets = api.jewelSockets();
     const jewels = sockets.filter(s => !s.cluster && b.socketItems[s.id]).map(s => parse(b.socketItems[s.id])).filter(Boolean);
     const cls = api.classInfo();
@@ -47,11 +49,11 @@
     const cfg = b.config || {};
     return C.calculate({
       level: b.level, classIndex: cls.index, classAttr: attr,
-      treeLines: api.treeLines(anoints), items, jewels,
+      treeLines: api.treeLines(anoints), items, jewels, guardian,
       skill: group ? { gems: group.gems, activeId: active && active.skillId } : null,
       groups: b.groups,
-      config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, curses: cfg.curses !== false, exposure: cfg.exposure !== false, enemyType: cfg.enemy || 'Pinnacle', charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
-        multipliers: { SummonedMinion: cfg.minions || 0, NonVaalSummonedMinion: cfg.minions || 0, PermanentMinion: cfg.minions || 0 }, conditions: {}, enemyConditions: {} },
+      config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, curses: cfg.curses !== false, exposure: cfg.exposure !== false, enemyType: cfg.enemy || 'Pinnacle', minionBuffs: cfg.minionBuffs !== false, minionCount: cfg.minions || 0, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
+        multipliers: {}, conditions: {}, enemyConditions: {} },
     });
   }
   // base attributes per class (the tree export's base_str etc.)
@@ -70,7 +72,7 @@
     if (!st) return;
     const b = build();
     $('charLevel').value = b.level;
-    const nItems = Object.values(b.items).filter(Boolean).length + Object.keys(b.socketItems).length;
+    const nItems = Object.values(b.items).filter(Boolean).length + Object.keys(b.socketItems).length + Object.keys(b.guardian).length;
     $('itemsBtn').textContent = nItems ? `Items (${nItems})` : 'Items';
     // main skill choices: every active gem of every group
     const sel = $('mainSkill');
@@ -79,7 +81,7 @@
     sel.innerHTML = opts.length ? opts.map(o => `<option value="${o.gi}:${o.ai}"${b.main === o.gi && ((b.groups[o.gi].mainActive || 1) - 1) === o.ai ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
       : '<option value="">No skills yet: add them under Skills</option>';
     sel.disabled = !opts.length;
-    $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false; $('cfgCurses').checked = b.config.curses !== false; $('cfgExposure').checked = b.config.exposure !== false; $('cfgEnemy').value = b.config.enemy || 'Pinnacle'; $('cfgMinions').value = b.config.minions || '';
+    $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false; $('cfgCurses').checked = b.config.curses !== false; $('cfgMinionBuffs').checked = b.config.minionBuffs !== false; $('cfgExposure').checked = b.config.exposure !== false; $('cfgEnemy').value = b.config.enemy || 'Pinnacle'; $('cfgMinions').value = b.config.minions || '';
     $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;
 
     try { last = calculate(); } catch (e) { last = null; console.error(e); }
@@ -121,8 +123,20 @@
       if (Object.keys(en.equal).length) notes.push('* ' + Object.keys(en.equal).join(', ') + ' resistance equal to yours');
       if (notes.length) html += `<div class="cNote muted small">${esc(notes.join(' · '))}</div>`;
     }
+    const mn = o.minions;
+    if (mn && (mn.list.length || mn.manual)) {
+      html += '<div class="cHead">Minions</div>';
+      html += row('Minions summoned', fmt(mn.total) + (mn.manual ? ' <span class="muted">(set by hand)</span>' : ''), 'Feeds "per minion" mods. Counted from your minion skills and their limits' + (mn.manual ? `; counted: ${mn.counted}` : ''));
+      for (const m of mn.list) {
+        const r = m.res.map((v, i) => `<span class="${['rFire', 'rCold', 'rLight', 'rChaos'][i]}">${v}%</span>`).join(' / ');
+        const title = `${m.skill}, level ${m.level}. Armour ${fmt(m.armour)}. Resistances ${m.res.join(' / ')}${m.gear && m.gear.length ? '. Wearing ' + m.gear.join(', ') : ''}`;
+        html += row(`${m.count > 1 ? m.count + ' x ' : ''}${esc(m.name)}`, `${fmt(m.life)} life${m.energyShield ? ' + ' + fmt(m.energyShield) + ' ES' : ''} · ${r}`, title);
+      }
+      if (mn.guardian) html += `<div class="cNote muted small">${mn.guardian.gear.length ? 'Animated Guardian wears ' + esc(mn.guardian.gear.join(', ')) + '. Its gear\'s auras for allies count for you.' : 'Give your Animated Guardian gear under Items (Guardian slots).'}</div>`;
+    }
     html += '<div class="cHead">Defence</div>';
     html += row('Life', fmt(o.Life)) + row('Energy shield', fmt(o.EnergyShield)) + row('Mana', fmt(o.Mana));
+    if (o.LifeRegen) html += row('Life regeneration', fmt(o.LifeRegen, 1) + '/s');
     if (o.Ward) html += row('Ward', fmt(o.Ward));
     html += row('Armour', `${fmt(o.Armour)} <span class="muted">(${fmt(o.ArmourReductionVs1000)}% vs 1,000 hit)</span>`, 'Physical damage reduction against a single 1,000 damage hit');
     html += row('Evasion', `${fmt(o.Evasion)} <span class="muted">(${fmt(o.EvadeChance)}% evade)</span>`, 'Chance to evade a level 83 monster\'s attacks');
@@ -132,7 +146,7 @@
     if (o.SpellSuppressionChance) html += row('Spell suppression', `${fmt(o.SpellSuppressionChance)}%`);
     html += row('Str / Dex / Int', `${o.Str} / ${o.Dex} / ${o.Int}`);
     if (o.MovementSpeed) html += row('Movement speed', `${o.MovementSpeed > 0 ? '+' : ''}${o.MovementSpeed}%`);
-    if (last.buffs && last.buffs.length) html += `<div class="cNote muted small">Counting auras and heralds: ${esc(last.buffs.join(', '))}</div>`;
+    if (last.buffs && last.buffs.length) html += `<div class="cNote muted small">Counting buffs from: ${esc(last.buffs.join(', '))}</div>`;
     out.innerHTML = html;
     // what isn't counted
     const missing = [...last.unknown.map(u => ({ line: u.line, why: 'not understood', src: u.src })), ...last.notCounted.map(l => ({ line: l, why: 'conditional' }))];
@@ -150,6 +164,8 @@
     // jewels kept for sockets that aren't on the tree right now
     const on = new Set(api.jewelSockets().map(s => String(s.id)));
     for (const id of Object.keys(b.socketItems)) if (!on.has(id)) list.push({ key: 'socket:' + id, label: 'Jewel (socket not allocated)', text: b.socketItems[id], off: true });
+    // Animate Guardian's gear
+    for (const slot of C.GUARDIAN_SLOTS) list.push({ key: 'guardian:' + slot, label: 'Guardian: ' + slot, text: b.guardian[slot] || '' });
     return list;
   }
   function openItems(slot) {
@@ -204,6 +220,7 @@
     change(() => {
       const b = build();
       if (itemSlot.startsWith('socket:')) { const id = itemSlot.slice(7); if (text) b.socketItems[id] = text; else delete b.socketItems[id]; }
+      else if (itemSlot.startsWith('guardian:')) { const sl = itemSlot.slice(9); if (text) b.guardian[sl] = text; else delete b.guardian[sl]; }
       else if (text) b.items[itemSlot] = text; else delete b.items[itemSlot];
     });
     renderItems();
@@ -216,11 +233,17 @@
     $('skDialog').hidden = false;
     renderSkills();
   }
+  let spectreMap = null;
+  const spectreIds = () => {
+    if (!spectreMap) { spectreMap = {}; for (const [id, m] of Object.entries(G.minions || {})) if (m.sp && !m.h && !spectreMap[m.name]) spectreMap[m.name] = id; }
+    return spectreMap;
+  };
   function renderSkills() {
     const b = build();
     const box = $('skGroups');
     box.innerHTML = '';
     if (!$('gemList').children.length) $('gemList').innerHTML = gemNames().map(n => `<option value="${esc(n)}">`).join('');
+    if (!$('spectreList').children.length) $('spectreList').innerHTML = Object.keys(spectreIds()).sort().map(n => `<option value="${esc(n)}">`).join('');
     b.groups.forEach((g, gi) => {
       const div = document.createElement('div');
       div.className = 'skGroup' + (g.enabled === false ? ' off' : '');
@@ -250,6 +273,19 @@
         };
         tr.querySelector('.del').onclick = () => { change(() => b.groups[gi].gems.splice(k, 1)); renderSkills(); };
         tbl.appendChild(tr);
+        // Raise Spectre: which monster
+        if (known && (known.bf || []).includes('spectre')) {
+          const sr = document.createElement('tr');
+          const cur = G.minions[gem.minion];
+          sr.innerHTML = `<td></td><td colspan="4"><input class="spectre${gem.minion && !cur ? ' bad' : ''}" list="spectreList" placeholder="Spectre (monster name)" value="${esc(cur ? cur.name : '')}" title="${esc(gem.minion || '')}"></td>`;
+          sr.querySelector('.spectre').onchange = e => {
+            const name = e.target.value.trim();
+            const id = spectreIds()[name];
+            set(x => { if (id) x.minion = id; else delete x.minion; });
+            renderSkills();
+          };
+          tbl.appendChild(sr);
+        }
       });
       div.querySelector('.gOn').onchange = e => change(() => { g.enabled = e.target.checked; });
       div.querySelector('.gLabel').onchange = e => change(() => { g.label = e.target.value; g.slot = ''; });
@@ -267,7 +303,7 @@
       const [gi, ai] = e.target.value.split(':').map(Number);
       change(() => { const b = build(); b.main = gi; if (b.groups[gi]) b.groups[gi].mainActive = ai + 1; });
     };
-    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgCurses', 'curses'], ['cfgExposure', 'exposure'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
+    for (const [id, key] of [['cfgAuras', 'auras'], ['cfgFlasks', 'flasks'], ['cfgCurses', 'curses'], ['cfgMinionBuffs', 'minionBuffs'], ['cfgExposure', 'exposure'], ['cfgPower', 'power'], ['cfgFrenzy', 'frenzy'], ['cfgEndurance', 'endurance']]) {
       $(id).onchange = e => change(() => { build().config[key] = e.target.checked; });
     }
     $('cfgEnemy').onchange = e => change(() => { build().config.enemy = e.target.value; });

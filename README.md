@@ -63,8 +63,20 @@ Rebuild it with `npm run build:html`.
     one mark), exposure, "Enemies have" mods and "resistance equal to yours"
     change its resistances; penetration and "ignore resistance" apply to your
     hits, and armour reduces physical hits. Resistances are capped at 75% and
-    floored at -200%. Options picks the enemy type, and "Minions summoned"
-    feeds mods that count your minions. "Not counted"
+    floored at -200%. Options picks the enemy type.
+  - **Minions**: minion skills are counted like Path of Building does (each
+    skill's limit with your and its supports' mods), which feeds "per minion"
+    mods; a Minions section shows each minion's count, life, ES and
+    resistances. Golem buffs (and other buffs from minion skills) count for
+    you. Spectres keep their monster from PoB codes, and the Skills dialog
+    lets you pick one. "Minions summoned (override)" under Options uses your
+    own number instead.
+  - **Animate Guardian**: the Items dialog has Guardian slots (weapons,
+    helmet, body, gloves, boots). Its gear counts for its own life and
+    resistances, and every ally aura on it ("You and Allies within X metres
+    gain...", "Allies within X metres have...") counts for you, scaled by
+    your increased effect of buffs on you. PoB codes carry this gear both
+    ways (an "Animate Guardian" item set). "Not counted"
     lists every such line. Mod parsing, item bases and gem data come from
     Path of Building Community's data (MIT), so they're as current as PoB's.
 - **Drag** to pan, **mouse wheel** to zoom, **Ctrl+F** to search, **Ctrl+Z** to undo, **Ctrl+Y** to redo.

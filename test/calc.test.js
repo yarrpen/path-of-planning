@@ -116,3 +116,23 @@ console.log('calc OK: mods, items, Fireball', o.skill.types.Fire.join('-'), 'con
   assert.strictEqual(fire({ enemyType: 'Pinnacle' }, { treeLines: [{ line: 'Enemies within 5 metres have -300% to Fire Resistance', src: 'test' }] }).enemy.resist.Fire, -200, 'floor');
   console.log('enemy tests ok');
 }
+
+// minions: counts from skill limits, golem buffs, Animate Guardian gear auras
+{
+  const zombie = { enabled: true, gems: [{ skillId: 'RaiseZombie', level: 20, quality: 0, enabled: true }] };
+  const golem = { enabled: true, gems: [{ skillId: 'SummonStoneGolem', level: 20, quality: 0, enabled: true }] };
+  const ag = { enabled: true, gems: [{ skillId: 'AnimateGuardian', level: 20, quality: 0, enabled: true }] };
+  const base = { level: 90, classIndex: 3, classAttr: [14, 14, 32], treeLines: [], items: {}, skill: { gems: [{ skillId: 'Fireball', level: 20, quality: 0 }] }, config: { enemyType: 'None' } };
+  const r = Calc.calculate(Object.assign({}, base, { groups: [zombie, golem] })).output;
+  const z = r.minions.list.find(m => m.name === 'Raised Zombie');
+  assert.ok(z && z.count >= 6 && z.life > 0, 'zombies counted');
+  assert.strictEqual(r.minions.total, z.count + 1, 'zombies + golem');
+  const plain = Calc.calculate(Object.assign({}, base, { groups: [] })).output;
+  assert.ok(r.LifeRegen > (plain.LifeRegen || 0), 'stone golem regen buff');
+  const leer = Calc.parseItem('Rarity: UNIQUE\nLeer Cast\nFestival Mask\nYou and Allies within 7.5 metres gain 50% increased Damage');
+  const withAg = Calc.calculate(Object.assign({}, base, { groups: [ag], guardian: { Helmet: leer } })).output;
+  const noAg = Calc.calculate(Object.assign({}, base, { groups: [ag] })).output;
+  assert.ok(withAg.minions.guardian && withAg.minions.guardian.gear[0] === 'Leer Cast', 'guardian wears Leer Cast');
+  assert.ok(Math.abs(withAg.skill.averageHit / noAg.skill.averageHit - 1.5 / 1) < 0.2, 'Leer Cast on the guardian boosts your damage');
+  console.log('minion tests ok');
+}

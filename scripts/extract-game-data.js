@@ -156,7 +156,7 @@ for (const f of SKILL_FILES) {
       // levels 1-30 as rows: the stat values, then the extra keys in lk order;
       // statInterpolation kept once when every level has the same one
       const list = Array.isArray(s.levels) ? s.levels.map((l, i) => [i + 1, l]) : Object.entries(s.levels).map(([k, l]) => [Number(k), l]);
-      const EXTRA = ['critChance', 'damageEffectiveness', 'baseMultiplier', 'attackSpeedMultiplier', 'attackTime', 'cooldown'];
+      const EXTRA = ['critChance', 'damageEffectiveness', 'baseMultiplier', 'attackSpeedMultiplier', 'attackTime', 'cooldown', 'levelRequirement'];
       const lk = EXTRA.filter(k => list.some(([, l]) => l && l[k] != null));
       const round = v => typeof v === 'number' ? +v.toPrecision(7) : v;
       const interp = new Set(list.map(([, l]) => JSON.stringify(l && l.statInterpolation || null)));
@@ -174,6 +174,8 @@ for (const f of SKILL_FILES) {
       o.nv = firstRow ? (Array.isArray(firstRow[1]) ? firstRow[1] : Object.keys(firstRow[1]).filter(k => /^\d+$/.test(k))).length : 0;
       if (interp.size > 1) o.lsi = 1;
     }
+    if (s.minionList) o.ml = Array.isArray(s.minionList) ? s.minionList : Object.values(s.minionList);
+    if (s.minionHasItemSet) o.mis = 1;
     skills[id] = o;
   }
 }
@@ -241,12 +243,33 @@ for (const [key, entries] of groups) {
   tplCount++; refCount += refs.length;
 }
 
+// ---------- minions and spectres ----------
+const minions = {};
+for (const [file, spectre] of [['Minions.lua', 0], ['Spectres.lua', 1]]) {
+  const got = load(D(file), [mod, flag]) || {};
+  for (const [id, m] of Object.entries(got)) {
+    if (!m || !m.name) continue;
+    const o = { name: m.name, life: m.life || 1 };
+    if (spectre) o.sp = 1;
+    if (m.energyShield) o.es = m.energyShield;
+    if (m.armour) o.ar = m.armour;
+    if (m.evasion) o.ev = m.evasion;
+    o.res = [m.fireResist || 0, m.coldResist || 0, m.lightningResist || 0, m.chaosResist || 0];
+    if (m.limit) o.lim = m.limit;
+    if (m.lifeScaling) o.ls = m.lifeScaling;
+    if (m.hostile) o.h = 1;
+    minions[id] = o;
+  }
+}
+constants.allyLife = misc.monsterAllyLifeTable;
+constants.monsterLife = [misc.monsterLifeTable, misc.monsterLifeTable2, misc.monsterLifeTable3];
+
 const out = {
   source: 'Path of Building Community data (MIT), game data (c) Grinding Gear Games',
   modFlag: ModFlag, keywordFlag: KeywordFlag, skillTypes: SkillTypeMap,
-  constants, bases, gems, skills, statMap, templates,
+  constants, bases, gems, skills, statMap, templates, minions,
 };
 const js = `window.GAME_DATA = ${JSON.stringify(out)};\nif (typeof module !== 'undefined') module.exports = window.GAME_DATA;\n`;
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));
 console.log('bases', Object.keys(bases).length, 'skills', Object.keys(skills).length, 'gems', Object.keys(gems).length,
-  'stat map', Object.keys(statMap).length, 'templates', tplCount, 'refs', refCount, (js.length / 1024).toFixed(0) + ' KB');
+  'stat map', Object.keys(statMap).length, 'minions', Object.keys(minions).length, 'templates', tplCount, 'refs', refCount, (js.length / 1024).toFixed(0) + ' KB');

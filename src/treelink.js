@@ -259,19 +259,28 @@
       items.push(`<Item id="${items.length + 1}">\n${xmlEsc(text)}\n</Item>`);
       slots.push(`<Slot name="${xmlEsc(slot)}" itemId="${items.length}"/>`);
     }
+    // Animate Guardian's gear: a second item set its gem points at (as PoB does)
+    const guardianSlots = [];
+    for (const [slot, text] of Object.entries(o.guardian || {})) {
+      if (!text) continue;
+      items.push(`<Item id="${items.length + 1}">\n${xmlEsc(text)}\n</Item>`);
+      guardianSlots.push(`<Slot name="${xmlEsc(slot)}" itemId="${items.length}"/>`);
+    }
+    const guardianSet = guardianSlots.length ? `\n<ItemSet id="2" title="Animate Guardian" useSecondWeaponSet="nil">${guardianSlots.join('')}</ItemSet>` : '';
     const mastery = Object.entries(o.choices || {}).map(([n, e]) => `{${n},${e}}`).join(',');
     return '<?xml version="1.0" encoding="UTF-8"?>\n<PathOfBuilding>\n' +
       `<Build level="${o.level || 100}" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="${xmlEsc(o.ascendClassName || 'None')}" mainSocketGroup="${o.mainSocketGroup || 1}" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
-      '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">' + skillsXml(o.groups) + '</SkillSet></Skills>\n' +
+      '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">' + skillsXml(o.groups, guardianSlots.length ? 2 : 0) + '</SkillSet></Skills>\n' +
       `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Planning')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="${o.ascendClassId || 0}" secondaryAscendClassId="${o.secondaryAscendClassId || 0}" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
       `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
       `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
-      `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil">${slots.join('')}</ItemSet>\n</Items>\n` +
+      `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil">${slots.join('')}</ItemSet>${guardianSet}\n</Items>\n` +
       '<Config/>\n</PathOfBuilding>\n';
   }
-  function skillsXml(groups) {
+  function skillsXml(groups, guardianSet) {
     return (groups || []).map(g => `<Skill enabled="${g.enabled === false ? 'false' : 'true'}" slot="${xmlEsc(g.slot || '')}" label="${xmlEsc(g.label || '')}" mainActiveSkill="${g.mainActive || 1}">` +
-      (g.gems || []).map(x => `<Gem nameSpec="${xmlEsc(x.name || '')}" skillId="${xmlEsc(x.skillId || '')}" level="${x.level || 20}" quality="${x.quality || 0}" enabled="${x.enabled === false ? 'false' : 'true'}"/>`).join('') +
+      (g.gems || []).map(x => `<Gem nameSpec="${xmlEsc(x.name || '')}" skillId="${xmlEsc(x.skillId || '')}" level="${x.level || 20}" quality="${x.quality || 0}" enabled="${x.enabled === false ? 'false' : 'true'}"` +
+        (x.minion ? ` skillMinion="${xmlEsc(x.minion)}"` : '') + (guardianSet && /^AnimateGuardian/.test(x.skillId || '') ? ` skillMinionItemSet="${guardianSet}"` : '') + '/>').join('') +
       '</Skill>').join('');
   }
   async function deflate(str) {

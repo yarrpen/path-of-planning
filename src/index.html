@@ -59,7 +59,8 @@
           <label class="small" title="Base resistances, level, armour and evasion of the enemy, as in Path of Building">Enemy <select id="cfgEnemy"><option value="None">Regular enemy</option><option value="Boss">Standard boss</option><option value="Pinnacle">Pinnacle boss</option><option value="Uber">Uber pinnacle boss</option></select></label>
           <label class="small" title="Hexes up to your curse limit and one mark, from enabled socket groups"><input type="checkbox" id="cfgCurses"> Count my curses</label>
           <label class="small" title="-10% resistance for each element you have a chance to inflict exposure of"><input type="checkbox" id="cfgExposure"> Enemy has my exposure</label>
-          <label class="small" title="For mods that count your minions, like &quot;per Minion from your Non-Vaal Skills&quot;">Minions summoned <input type="number" id="cfgMinions" min="0" max="200" style="width:4em"></label>
+          <label class="small" title="Golem buffs and other buffs your minion skills give you"><input type="checkbox" id="cfgMinionBuffs"> Count my minions' buffs</label>
+          <label class="small" title="Minions are counted from your minion skills. Fill this in to use your own number for &quot;per minion&quot; mods instead">Minions summoned (override) <input type="number" id="cfgMinions" min="0" max="500" style="width:4em" placeholder="auto"></label>
         </details>
         <details id="calcMissing" class="calcCfg" hidden><summary class="small">Not counted <span id="calcMissingCount" class="muted"></span></summary>
           <p class="muted small">Basic calculations: conditional bonuses, triggers, ailments, minions, flasks and curses aren't modelled yet.</p>
@@ -178,7 +179,7 @@
       <h3 id="skTitle">Skills</h3>
       <p class="muted small">Socket groups, like in Path of Building. Pick the main skill in the Character panel. Auras and heralds in enabled groups count toward your stats.</p>
       <div id="skGroups"></div>
-      <datalist id="gemList"></datalist>
+      <datalist id="gemList"></datalist><datalist id="spectreList"></datalist>
       <div class="buttons" style="margin-top:10px"><button id="skAdd">Add socket group</button><button id="skClose">Close</button></div>
     </div>
   </div>

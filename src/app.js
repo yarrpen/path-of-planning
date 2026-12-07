@@ -1661,7 +1661,7 @@
     try { b = Calc.readPobBuild(link.xml); } catch (e) { return keep; }
     const items = {};
     for (const [slot, id] of Object.entries(b.slots)) if (b.items[id]) items[slot] = b.items[id];
-    return { level: b.level, items, socketItems: b.sockets || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
+    return { level: b.level, items, socketItems: b.sockets || {}, guardian: b.guardian || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
       config: keep.config || { auras: true } };
   }
 
@@ -1927,7 +1927,7 @@
     const socketItems = Object.fromEntries(Object.entries(b.socketItems || {}).filter(([id]) => have.has(Number(id))));
     return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
       ascendClassId: t.ascendancy, secondaryAscendClassId: t.bloodline, ascendClassName: t.ascendClassName,
-      level: b.level, items: b.items, socketItems, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
+      level: b.level, items: b.items, socketItems, guardian: b.guardian, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
       clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink() });
   }
   function updateCopyLabel() {
