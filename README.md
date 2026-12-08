@@ -132,9 +132,11 @@ Rebuild it with `npm run build:html`.
   Clicking a socket inside a cluster asks again (medium, small or regular).
   Edit or remove jewels under "Cluster jewels" in the side panel. The overlay
   draws the cluster path too, and clicking those nodes in game ticks them off.
-- **Start over** empties the current tree (targets, an imported build, cluster
-  jewels, avoided nodes, highlights); **Clear** next to Stat totals clears the
-  targets and any imported build. Ctrl+Z undoes either.
+- **Wipe tree** empties the current tree (targets, an imported build, cluster
+  jewels, avoided nodes, highlights) and keeps the class, ascendancy, items and
+  skills. **Wipe tree + character** (passive tree only) also resets the class,
+  ascendancy, Bloodline, items, skills, level and options. **Clear** next to
+  Stat totals clears the targets and any imported build. Ctrl+Z undoes each.
 - **Import file / Export build** load and save a `.json` file. **Copy PoB code**
   puts a Path of Building code on the clipboard (in PoB: Import/Export Build >
   Import from code). It holds the tree, ascendancy and Bloodline, mastery

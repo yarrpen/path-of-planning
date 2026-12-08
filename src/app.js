@@ -1133,6 +1133,7 @@
       ? `Official passive tree data ${data.version} (Covens)`
       : `Official atlas tree data ${data.version} (Covens)`;
     $('classRow').hidden = state.kind !== 'passive';
+    $('wipeAll').hidden = state.kind !== 'passive';
 
     const used = result.cost + clusterCost();
     const total = data.points;
@@ -1921,7 +1922,7 @@
   $('ascSelect').onchange = e => setAscendancy('class', e.target.value);
   $('bloodSelect').onchange = e => setAscendancy('bloodline', e.target.value);
   // Clear: every target, and the imported tree too (an import keeps its nodes
-  // in "fixed", which used to survive this). Start over also drops the
+  // in "fixed", which used to survive this). Wipe tree also drops the
   // avoided nodes and group highlights. Both can be undone with Ctrl+Z.
   function clearPlan(all) {
     const st = S();
@@ -1935,7 +1936,20 @@
     toast(all ? `Started over on the ${state.kind} tree (Ctrl+Z to undo)` : 'Cleared (Ctrl+Z to undo)');
   }
   $('clearTargets').onclick = () => clearPlan(false);
-  $('startOver').onclick = () => clearPlan(true);
+  $('wipeTree').onclick = () => clearPlan(true);
+  // Wipes the tree and the character (class, ascendancy, Bloodline, items,
+  // skills, level, options). Ctrl+Z undoes it.
+  $('wipeAll').onclick = () => {
+    if (state.kind !== 'passive') return clearPlan(true);
+    const st = S(), d = defaultTreeState();
+    pushHistory();
+    if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
+    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {}; st.avoid = []; st.highlight = []; statKey = null;
+    st.classIndex = d.classIndex; st.ascendancy = null; st.bloodline = null; delete st.build;
+    $('classSelect').value = st.classIndex;
+    save(); renderAscSelects(); recompute();
+    toast('Wiped the tree and character (Ctrl+Z to undo)');
+  };
   $('clearClusters').onclick = () => { if (!Object.keys(S().jewels || {}).length) return; pushHistory(); S().jewels = {}; save(); recompute(); };
   $('clearAvoid').onclick = () => { if (!S().avoid.length) return; pushHistory(); S().avoid = []; save(); recompute(); };
   $('zoomIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };
