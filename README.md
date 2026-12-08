@@ -46,7 +46,7 @@ Rebuild it with `npm run build:html`.
   as can full power, frenzy and endurance charges.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
-    tooltip, click it to edit. Covers every slot plus the jewels in your allocated sockets. Paste an
+    tooltip, click it to edit. Slots show the item's in-game picture. Covers every slot plus the jewels in your allocated sockets. Paste an
     item's text: in game hover it and press Ctrl+C, or copy it from Path of
     Building or the trade site. The preview shows its weapon damage or
     defences and greys out lines the calculator doesn't understand.
@@ -297,6 +297,15 @@ template, so any roll of a known line is understood. To update, check out
 PathOfBuildingCommunity/PathOfBuilding and run
 `npm run gamedata -- <path to PathOfBuilding/src>`. The Lua files are read
 as data (`scripts/luadata.js`), never run.
+
+Item pictures in the Items dialog are Grinding Gear Games' own art, loaded
+from their CDN (`web.poecdn.com/image/Art/2DItems/...`) when the dialog
+opens; if a picture can't load, the slot shows the item's name instead. The
+name-to-art-path table (`src/data/item-art.js`) comes from RePoE
+(https://github.com/repoe-fork/repoe, MIT licence, Copyright (c) 2016
+brather1ng), export 3.30.0.6. To update, check out
+repoe-fork/repoe-fork.github.io and run
+`npm run itemart -- <path to its data folder>`.
 
 To update for a new patch, put the new `data.json` files in `raw/` and the
 sprite sheets in `raw/assets/` (then run `python3 scripts/convert-assets.py`) (adjust the

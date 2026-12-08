@@ -197,6 +197,12 @@
   const SHORT = { 'Weapon 1': 'Main hand', 'Weapon 2': 'Off hand', 'Body Armour': 'Body armour', 'Graft 1': 'Graft', 'Graft 2': 'Graft',
     Head: 'Wickerman head', Body: 'Wickerman body', Arm: 'Wickerman arm', Leg: 'Wickerman leg' };
   const tipEl = () => { let t = $('itTip'); if (!t) { t = document.createElement('div'); t.id = 'itTip'; t.className = 'itTip'; t.hidden = true; document.body.appendChild(t); } return t; };
+  // Item pictures: RePoE (MIT) maps names to GGG art paths; the images come from GGG's CDN.
+  const ART = window.ITEM_ART || { b: {}, u: {} };
+  function artUrl(it) {
+    const p = ((it.rarity === 'UNIQUE' || it.rarity === 'RELIC') && ART.u[it.name]) || ART.b[it.base] || ART.u[it.name];
+    return p ? `https://web.poecdn.com/image/Art/2DItems/${p}.png?scale=1` : null;
+  }
   function tile(s, cls, style) {
     const it = s.text ? parse(s.text) : null;
     const d = document.createElement('div');
@@ -207,6 +213,16 @@
     d.innerHTML = it
       ? `<span class="dName">${esc(it.name || it.base)}</span>${it.name && it.name !== it.base ? `<span class="dBase">${esc(it.base)}</span>` : ''}`
       : `<span class="dSlot">${esc(label)}</span>`;
+    const art = it && artUrl(it);
+    if (art) {
+      // GGG's own item picture; the name stays as a fallback if it can't load
+      const img = new Image();
+      img.className = 'dArt'; img.alt = ''; img.referrerPolicy = 'no-referrer';
+      img.onload = () => d.classList.add('hasArt');
+      img.onerror = () => img.remove();
+      img.src = art;
+      d.appendChild(img);
+    }
     d.onclick = () => { itemSlot = s.key; renderItems(); };
     d.onmouseenter = e => {
       if (!it) return;

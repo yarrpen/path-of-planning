@@ -11,7 +11,8 @@
     "gamedata": "node scripts/extract-game-data.js",
     "test": "node test/solver.test.js && node test/treelink.test.js && node test/clusters.test.js && node test/steps.test.js && node test/calc.test.js",
     "package:win": "electron-packager . \"Path of Planning\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/raw --ignore=^/dist --ignore=^/test --ignore=^/scripts --asar.unpack=**/*.node",
-    "build:html": "node scripts/build-html.js"
+    "build:html": "node scripts/build-html.js",
+    "itemart": "node scripts/extract-item-art.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",

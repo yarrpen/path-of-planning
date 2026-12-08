@@ -188,6 +188,11 @@ input[type=search] { width: 100%; }
 .dTile.flask .dName, .dTile.jewel .dName, .dTile.small .dName { -webkit-line-clamp: 4; font-size: 10px; }
 .dTile.flask .dBase, .dTile.jewel .dBase, .dTile.small .dBase { display: none; }
 .dTile.tiny { padding: 2px 1px; } .dTile.tiny .dName { font-size: 9px; -webkit-line-clamp: 4; word-break: normal; overflow-wrap: anywhere; } .dTile.tiny .dBase { display: none; }
+.dArt { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0,0,0,.8)); pointer-events: none; }
+.dTile.hasArt > .dName, .dTile.hasArt > .dBase { display: none; }
+.dTile.hasArt.r-unique { background: radial-gradient(circle at 50% 50%, rgba(175,96,37,.18), transparent 70%), #111; }
+.dTile.hasArt.r-rare { background: radial-gradient(circle at 50% 50%, rgba(255,255,119,.10), transparent 70%), #111; }
+.dTile.hasArt.r-magic { background: radial-gradient(circle at 50% 50%, rgba(136,136,255,.14), transparent 70%), #111; }
 .dTile.jewel { border-radius: 50% / 40%; }
 .r-normal { --rc: #c8c8c8; --tileBg: #19191b; }
 .r-magic { --rc: #8888ff; --tileBg: #14142a; }
