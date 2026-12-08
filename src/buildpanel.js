@@ -189,47 +189,97 @@
     itemSlot = slot || itemSlot || 'Weapon 1';
     renderItems();
   }
+  // Paperdoll: gear laid out like the in-game character screen. Each entry is
+  // [slot, grid column, grid row, width, height] on an 8 x 6 grid.
+  const DOLL = [['Weapon 1', 1, 1, 2, 4], ['Helmet', 4, 1, 2, 2], ['Amulet', 6, 2, 1, 1], ['Weapon 2', 7, 1, 2, 4],
+    ['Ring 1', 3, 3, 1, 1], ['Body Armour', 4, 3, 2, 3], ['Ring 2', 6, 3, 1, 1],
+    ['Gloves', 1, 5, 2, 2], ['Belt', 4, 6, 2, 1], ['Boots', 7, 5, 2, 2]];
+  const SHORT = { 'Weapon 1': 'Main hand', 'Weapon 2': 'Off hand', 'Body Armour': 'Body armour', 'Graft 1': 'Graft', 'Graft 2': 'Graft',
+    Head: 'Wickerman head', Body: 'Wickerman body', Arm: 'Wickerman arm', Leg: 'Wickerman leg' };
+  const tipEl = () => { let t = $('itTip'); if (!t) { t = document.createElement('div'); t.id = 'itTip'; t.className = 'itTip'; t.hidden = true; document.body.appendChild(t); } return t; };
+  function tile(s, cls, style) {
+    const it = s.text ? parse(s.text) : null;
+    const d = document.createElement('div');
+    const rar = it ? (it.rarity || 'NORMAL').toLowerCase() : '';
+    d.className = `dTile ${cls || ''} ${it ? 'full r-' + rar : 'empty'}${s.key === itemSlot ? ' sel' : ''}${s.off ? ' off' : ''}`;
+    if (style) d.style.cssText = style;
+    const label = SHORT[s.key] || s.label;
+    d.innerHTML = it
+      ? `<span class="dName">${esc(it.name || it.base)}</span>${it.name && it.name !== it.base ? `<span class="dBase">${esc(it.base)}</span>` : ''}`
+      : `<span class="dSlot">${esc(label)}</span>`;
+    d.onclick = () => { itemSlot = s.key; renderItems(); };
+    d.onmouseenter = e => {
+      if (!it) return;
+      const t = tipEl();
+      t.innerHTML = `<div class="itPreview">${itemHtml(it)}</div>`;
+      t.hidden = false;
+      const r = d.getBoundingClientRect();
+      const left = r.right + 8 + t.offsetWidth > innerWidth ? r.left - 8 - t.offsetWidth : r.right + 8;
+      t.style.left = Math.max(4, left) + 'px';
+      t.style.top = Math.max(4, Math.min(r.top, innerHeight - t.offsetHeight - 4)) + 'px';
+    };
+    d.onmouseleave = () => { tipEl().hidden = true; };
+    return d;
+  }
   function renderItems() {
+    tipEl().hidden = true;
     const slots = itemSlots();
-    const ul = $('itSlots');
-    ul.innerHTML = '';
-    for (const s of slots) {
-      const it = s.text ? parse(s.text) : null;
-      const li = document.createElement('li');
-      li.className = (s.key === itemSlot ? 'sel ' : '') + (s.off ? 'off' : '');
-      li.innerHTML = `<span class="slot">${esc(s.label)}</span><span class="iname"></span>`;
-      const nm = li.querySelector('.iname');
-      nm.textContent = it ? (it.name || it.base) : 'empty';
-      if (it) nm.style.color = RARITY_COLOR[it.rarity] || ''; else nm.classList.add('muted');
-      li.onclick = () => { itemSlot = s.key; renderItems(); };
-      ul.appendChild(li);
-    }
-    const cur = slots.find(s => s.key === itemSlot) || slots[0];
+    const by = new Map(slots.map(s => [s.key, s]));
+    const root = $('itDoll');
+    root.innerHTML = '';
+    const sec = (title, body, note) => { const w = document.createElement('div'); w.className = 'dSec'; w.innerHTML = `<div class="dHead">${title}${note ? ` <span class="muted">${note}</span>` : ''}</div>`; w.appendChild(body); root.appendChild(w); return w; };
+    const grid = document.createElement('div'); grid.className = 'dGrid';
+    for (const [k, c, r, w, h] of DOLL) grid.appendChild(tile(by.get(k), w * h === 1 ? 'tiny' : '', `grid-column:${c} / span ${w};grid-row:${r} / span ${h}`));
+    const cls = (api.state() || {}).ascendancy || (api.classInfo ? api.classInfo().name : "");
+    const lvl = build().level;
+    sec(`${esc(cls || 'Character')} <span class="muted">level ${lvl}</span>`, grid);
+    const flasks = document.createElement('div'); flasks.className = 'dFlasks';
+    for (let i = 1; i <= 5; i++) flasks.appendChild(tile(by.get('Flask ' + i), 'flask'));
+    sec('Flasks', flasks);
+    const row = (keys, title, cls2, note) => { if (!keys.length) return; const d = document.createElement('div'); d.className = 'dRow'; for (const k of keys) d.appendChild(tile(by.get(k), cls2)); sec(title, d, note); };
+    row(['Graft 1', 'Graft 2', 'Head', 'Body', 'Arm', 'Leg'], 'Grafts and Wickerman', 'small');
+    const jewels = slots.filter(s => s.key.startsWith('socket:'));
+    if (jewels.length) row(jewels.map(s => s.key), 'Jewels', 'jewel', `${jewels.filter(s => s.text).length} / ${jewels.filter(s => !s.off).length} sockets filled`);
+    else sec('Jewels', Object.assign(document.createElement('div'), { className: 'muted small', textContent: 'Allocate jewel sockets on the tree to give them jewels here.' }));
+    const g = slots.filter(s => s.key.startsWith('guardian:'));
+    const anyG = g.some(s => s.text) || build().groups.some(gr => gr.gems.some(x => /Animate Guardian/i.test(x.name || '')));
+    if (anyG) row(g.map(s => s.key), 'Animated Guardian', 'small');
+    const cur = by.get(itemSlot) || by.get('Weapon 1');
     itemSlot = cur.key;
-    $('itSlotName').textContent = cur.label;
+    $('itSlotName').textContent = SHORT[cur.key] && !cur.key.startsWith('socket:') ? `${SHORT[cur.key]} (${cur.label})` : cur.label;
     $('itText').value = cur.text;
     renderItemPreview();
   }
-  function renderItemPreview() {
-    const text = $('itText').value.trim();
-    const box = $('itPreview');
-    if (!text) { box.innerHTML = '<div class="muted small">Paste an item here: in game hover it and press Ctrl+C, or copy it from Path of Building or the trade site.</div>'; return; }
-    const it = C.parseItem(text);
-    let h = `<div class="iTitle" style="color:${RARITY_COLOR[it.rarity] || '#ccc'}">${esc(it.name || it.base)}${it.name && it.name !== it.base ? `<div class="muted small">${esc(it.base)}</div>` : ''}</div>`;
+  function itemHtml(it) {
+    const rc = RARITY_COLOR[it.rarity] || '#ccc';
+    let h = `<div class="iTitle r-${(it.rarity || 'normal').toLowerCase()}" style="color:${rc}">${esc(it.name || it.base)}${it.name && it.name !== it.base ? `<div class="iBase">${esc(it.base)}</div>` : ''}</div>`;
     if (!it.baseData) h += `<div class="warn small">Unknown base type "${esc(it.base)}": its armour or weapon damage can't be counted.</div>`;
     const w = it.weapon, a = it.armour;
-    if (w) h += `<div class="small">${['Physical', 'Lightning', 'Cold', 'Fire', 'Chaos'].filter(t => w[t + 'Min']).map(t => `${t} ${w[t + 'Min']}-${w[t + 'Max']}`).join(', ')} · ${w.AttackRate} APS · ${w.CritChance}% crit · ${fmt(w.dps, 1)} DPS</div>`;
-    if (a) h += `<div class="small">${['Armour', 'Evasion', 'EnergyShield', 'Ward'].filter(k => a[k]).map(k => `${k === 'EnergyShield' ? 'Energy shield' : k} ${a[k]}`).join(' · ')}${a.BlockChance ? ` · ${a.BlockChance}% block` : ''}</div>`;
-    if (it.quality) h += `<div class="small muted">Quality ${it.quality}%</div>`;
+    const prop = (k, v) => `<div class="iProp">${k}: <span>${v}</span></div>`;
+    if (it.quality) h += prop('Quality', `+${it.quality}%`);
+    if (w) {
+      for (const t of ['Physical', 'Lightning', 'Cold', 'Fire', 'Chaos']) if (w[t + 'Min']) h += prop(t === 'Physical' ? 'Physical Damage' : t + ' Damage', `${w[t + 'Min']}-${w[t + 'Max']}`);
+      h += prop('Critical Strike Chance', `${w.CritChance}%`) + prop('Attacks per Second', w.AttackRate) + prop('DPS', fmt(w.dps, 1));
+    }
+    if (a) {
+      if (a.BlockChance) h += prop('Chance to Block', a.BlockChance + '%');
+      for (const k of ['Armour', 'Evasion', 'EnergyShield', 'Ward']) if (a[k]) h += prop(k === 'EnergyShield' ? 'Energy Shield' : k === 'Evasion' ? 'Evasion Rating' : k, a[k]);
+    }
     const lines = (list, cls) => list.map(e => {
       const ok = !!C.parseLine(e.line);
       return `<div class="iMod ${cls}${ok ? '' : ' unk'}" title="${ok ? 'Counted' : 'Not understood by the calculator'}">${esc(e.line)}</div>`;
     }).join('');
     if (it.implicits.length) h += `<div class="iSep"></div>${lines(it.implicits, 'imp')}`;
     if (it.explicits.length) h += `<div class="iSep"></div>${lines(it.explicits, 'exp')}`;
-    if (it.corrupted) h += '<div class="iMod corrupt">Corrupted</div>';
-    if (it.unknown.length) h += `<div class="muted small" style="margin-top:6px">Greyed lines aren't counted.</div>`;
-    box.innerHTML = h;
+    if (it.corrupted) h += '<div class="iSep"></div><div class="iMod corrupt">Corrupted</div>';
+    if (it.unknown.length) h += `<div class="muted small" style="margin-top:6px">Struck-through lines aren't counted.</div>`;
+    return h;
+  }
+  function renderItemPreview() {
+    const text = $('itText').value.trim();
+    const box = $('itPreview');
+    if (!text) { box.innerHTML = '<div class="muted small">Paste an item here: in game hover it and press Ctrl+C, or copy it from Path of Building or the trade site.</div>'; return; }
+    box.innerHTML = itemHtml(C.parseItem(text));
   }
   function saveItem() {
     const text = $('itText').value.trim();
@@ -329,7 +379,7 @@
     $('itText').oninput = renderItemPreview;
     $('itSave').onclick = saveItem;
     $('itClear').onclick = () => { $('itText').value = ''; saveItem(); };
-    $('itClose').onclick = () => { $('itDialog').hidden = true; };
+    $('itClose').onclick = () => { $('itDialog').hidden = true; tipEl().hidden = true; };
     $('skAdd').onclick = () => { change(() => build().groups.push({ label: '', slot: '', enabled: true, mainActive: 1, gems: [{ name: '', skillId: '', level: 20, quality: 0, enabled: true }] })); renderSkills(); };
     $('skClose').onclick = () => { $('skDialog').hidden = true; };
     for (const id of ['itDialog', 'skDialog']) $(id).addEventListener('mousedown', e => { if (e.target.id === id) $(id).hidden = true; });

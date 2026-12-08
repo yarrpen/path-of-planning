@@ -44,7 +44,9 @@ Rebuild it with `npm run build:html`.
   converted damage counts modifiers to both types), mitigation last. Auras
   and heralds in enabled socket groups count (switch that off under Options),
   as can full power, frenzy and endurance charges.
-  - **Items**: every slot plus the jewels in your allocated sockets. Paste an
+  - **Items**: laid out like the in-game character screen (gear around the
+    character, flasks, grafts and Wickerman, jewels); hover a slot for the item
+    tooltip, click it to edit. Covers every slot plus the jewels in your allocated sockets. Paste an
     item's text: in game hover it and press Ctrl+C, or copy it from Path of
     Building or the trade site. The preview shows its weapon damage or
     defences and greys out lines the calculator doesn't understand.
