@@ -276,10 +276,16 @@
       `<Build level="${o.level || 100}" targetVersion="3_0" className="${xmlEsc(o.className)}" ascendClassName="${xmlEsc(o.ascendClassName || 'None')}" mainSocketGroup="${o.mainSocketGroup || 1}" viewMode="TREE" bandit="None" pantheonMajorGod="None" pantheonMinorGod="None"/>\n` +
       '<Import/>\n<Calcs/>\n<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0"><SkillSet id="1">' + skillsXml(o.groups, guardianSlots.length ? 2 : 0) + '</SkillSet></Skills>\n' +
       `<Tree activeSpec="1">\n<Spec title="${xmlEsc(o.title || 'Path of Planning')}" treeVersion="${o.treeVersion || '3_30'}" classId="${o.classId}" ascendClassId="${o.ascendClassId || 0}" secondaryAscendClassId="${o.secondaryAscendClassId || 0}" masteryEffects="${mastery}" nodes="${[...o.nodes, ...(o.clusterIds || [])].join(',')}">\n` +
-      `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n</Spec>\n</Tree>\n` +
+      `<URL>\n${o.url || ''}\n</URL>\n<Sockets>${sockets.join('')}</Sockets>\n${overridesXml(o.tattoos)}</Spec>\n</Tree>\n` +
       `<Notes/>\n<TreeView searchStr="" zoomY="0" showHeatMap="nil" zoomLevel="3" showStatDifferences="true" zoomX="0"/>\n` +
       `<Items activeItemSet="1" useSecondWeaponSet="nil">\n${items.join('\n')}\n<ItemSet id="1" useSecondWeaponSet="nil">${slots.join('')}</ItemSet>${guardianSet}\n</Items>\n` +
       configXml(o.pobConfig) + '\n</PathOfBuilding>\n';
+  }
+  // tattoos kept from an imported build
+  function overridesXml(t) {
+    const list = Object.entries(t || {});
+    if (!list.length) return '';
+    return '<Overrides>' + list.map(([id, x]) => '<Override ' + Object.entries(Object.assign({}, x.raw || {}, { nodeId: id, dn: x.name })).map(([k, v]) => `${xmlEsc(k)}="${xmlEsc(v)}"`).join(' ') + '>\n' + x.lines.map(xmlEsc).join('\n') + '\n</Override>').join('') + '</Overrides>\n';
   }
   // PoB's Configuration tab inputs kept from an imported build
   function configXml(pc) {

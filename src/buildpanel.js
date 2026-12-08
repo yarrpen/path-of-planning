@@ -12,7 +12,8 @@
   let last = null;            // last calculation
   const parsed = new Map();   // item text -> parsed item
   const parse = text => { if (!parsed.has(text)) { try { parsed.set(text, C.parseItem(text)); } catch (e) { parsed.set(text, null); } } return parsed.get(text); };
-  const EQUIP = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt', 'Flask 1', 'Flask 2', 'Flask 3', 'Flask 4', 'Flask 5'];
+  const EQUIP = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Belt', 'Flask 1', 'Flask 2', 'Flask 3', 'Flask 4', 'Flask 5',
+    'Graft 1', 'Graft 2', 'Head', 'Body', 'Arm', 'Leg'];
   const RARITY_COLOR = { NORMAL: '#c8c8c8', MAGIC: '#8888ff', RARE: '#ffff77', UNIQUE: '#af6025', RELIC: '#60c060' };
 
   function build() {
@@ -55,7 +56,7 @@
       skill: group ? { gems: group.gems, activeId: active && active.skillId, slot: group.slot } : null,
       groups: b.groups,
       config: { auras: cfg.auras !== false, flasks: cfg.flasks !== false, curses: cfg.curses !== false, exposure: cfg.exposure !== false, enemyType: cfg.enemy || 'Pinnacle', minionBuffs: cfg.minionBuffs !== false, minionCount: cfg.minions || 0, charges: { power: cfg.power ? 3 : 0, frenzy: cfg.frenzy ? 3 : 0, endurance: cfg.endurance ? 3 : 0 },
-        multipliers: Object.assign({}, usePob && cfg.pob.multipliers), conditions: Object.assign({}, usePob && cfg.pob.conditions), enemyConditions: Object.assign({}, usePob && cfg.pob.enemyConditions) },
+        multipliers: Object.assign({}, usePob && cfg.pob.multipliers), conditions: Object.assign({}, usePob && cfg.pob.conditions), enemyConditions: Object.assign({}, usePob && cfg.pob.enemyConditions), pantheon: (usePob && cfg.pob.pantheon) || [] },
     });
   }
   // base attributes per class (the tree export's base_str etc.)
@@ -84,7 +85,7 @@
       : '<option value="">No skills yet: add them under Skills</option>';
     sel.disabled = !opts.length;
     $('cfgAuras').checked = b.config.auras !== false; $('cfgFlasks').checked = b.config.flasks !== false; $('cfgCurses').checked = b.config.curses !== false; $('cfgMinionBuffs').checked = b.config.minionBuffs !== false; $('cfgExposure').checked = b.config.exposure !== false; $('cfgEnemy').value = b.config.enemy || 'Pinnacle'; $('cfgMinions').value = b.config.minions || '';
-    { const pc = b.config.pob, names = pc ? [...Object.keys(pc.conditions), ...Object.keys(pc.enemyConditions).map(k => 'enemy ' + k), ...Object.entries(pc.multipliers).map(([k, v]) => k + ' ' + v)] : [];
+    { const pc = b.config.pob, names = pc ? [...(pc.pantheon || []).map(g => 'pantheon ' + g), ...Object.keys(pc.conditions), ...Object.keys(pc.enemyConditions).map(k => 'enemy ' + k), ...Object.entries(pc.multipliers).map(([k, v]) => k + ' ' + v)] : [];
       $('cfgPobRow').hidden = !names.length; $('cfgPobConditions').checked = b.config.pobConditions !== false;
       $('cfgPobList').textContent = names.length ? '(' + names.length + ')' : ''; $('cfgPobRow').title = 'Ticked in Path of Building\'s Configuration tab: ' + names.join(', '); }
     $('cfgPower').checked = !!b.config.power; $('cfgFrenzy').checked = !!b.config.frenzy; $('cfgEndurance').checked = !!b.config.endurance;

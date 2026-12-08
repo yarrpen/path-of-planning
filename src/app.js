@@ -1446,6 +1446,9 @@
       if (n.type === 'start' || n.type === 'ascStart') continue;
       taken.add(n.name);
       if (fx.drop.has(i)) continue;
+      // tattoos replace the node's stats
+      const tat = ((st.build || {}).tattoos || {})[n.id];
+      if (tat) { for (const l of tat.lines) out.push({ line: l, src: tat.name + ' (replaces ' + n.name + ')' }); continue; }
       const sw = fx.swap.get(i);
       if (sw) { for (const l of sw.s) out.push({ line: l, src: sw.name + ' (' + (sw.kind || 'timeless jewel') + ', replaces ' + sw.why + ')' }); continue; }
       for (const l of n.s) out.push({ line: l, src: n.name });
@@ -1746,7 +1749,7 @@
     try { b = Calc.readPobBuild(link.xml); } catch (e) { return keep; }
     const items = {};
     for (const [slot, id] of Object.entries(b.slots)) if (b.items[id]) items[slot] = b.items[id];
-    return { level: b.level, items, socketItems: b.sockets || {}, guardian: b.guardian || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
+    return { level: b.level, items, socketItems: b.sockets || {}, guardian: b.guardian || {}, tattoos: b.tattoos || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
       config: Object.assign({}, keep.config || { auras: true }, { pob: b.pobConfig }) };
   }
 
@@ -2013,7 +2016,7 @@
     return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
       ascendClassId: t.ascendancy, secondaryAscendClassId: t.bloodline, ascendClassName: t.ascendClassName,
       level: b.level, items: b.items, socketItems, guardian: b.guardian, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
-      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink(), pobConfig: b.config && b.config.pob });
+      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink(), pobConfig: b.config && b.config.pob, tattoos: b.tattoos });
   }
   function updateCopyLabel() {
     $('copyCode').textContent = state.kind === 'atlas' ? 'Copy atlas link' : 'Copy PoB code';

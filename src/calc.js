@@ -69,6 +69,7 @@
   // Lines can carry {crafted}, {fractured}, {range:0.5}, {variant:1,2}...
   // Game text (Ctrl+C in game): blocks split by "--------".
   const SLOT_NAMES = ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots', 'Amulet', 'Ring 1', 'Ring 2', 'Ring 3', 'Belt',
+    'Graft 1', 'Graft 2', 'Head', 'Body', 'Arm', 'Leg',
     'Flask 1', 'Flask 2', 'Flask 3', 'Flask 4', 'Flask 5'];
   const HEADER = /^(Unique ID|Item Level|LevelReq|Level|Quality|Sockets|Radius|Limited to|League|Source|Note|Talisman Tier|Selected Variant|Selected Alt Variant|Has Alt Variant|Has Variants|Variant|Catalyst|CatalystQuality|Prefix|Suffix|Crafted|Cluster Jewel Skill|Cluster Jewel Node Count|ArmourBasePercentile|EvasionBasePercentile|EnergyShieldBasePercentile|WardBasePercentile|Requires|Armour|Evasion|Energy Shield|Ward|Item Class|Rarity|Implicits|Foulborn|Has Alt Variant Two|Selected Alt Variant Two):/i;
   const FLAGS_LINE = /^(Corrupted|Mirrored|Split|Unidentified|Shaper Item|Elder Item|Crusader Item|Hunter Item|Redeemer Item|Warlord Item|Searing Exarch Item|Eater of Worlds Item|Synthesised Item|Fractured Item|Veiled Item|Foulborn Item|Sanctified|Unmodifiable)$/i;
@@ -126,22 +127,9 @@
       (k < implicitCount ? item.implicits : item.explicits).push({ line: t, crafted, fractured, enchant });
     };
     body.forEach(take);
-    // "118% increased Implicit Modifier magnitudes" (Nebulis): PoB item text
-    // holds unscaled values and PoB scales them. Only the untagged kinds
-    // (all implicits / all explicits) - tagged ones need the mod's tags,
-    // which PoB's text doesn't carry either.
-    for (const kind of ['Implicit', 'Explicit']) {
-      const list = kind === 'Implicit' ? item.implicits : item.explicits;
-      let q = 0;
-      for (const e of [...item.implicits, ...item.explicits]) {
-        const mm = new RegExp('^(\\d+)% (increased|reduced) ' + kind + ' Modifier magnitudes$', 'i').exec(e.line);
-        if (mm) q += (mm[2].toLowerCase() === 'increased' ? 1 : -1) * Number(mm[1]);
-      }
-      if (q) for (const e of list) {
-        if (e.crafted || e.enchant || /Modifier magnitudes/i.test(e.line) || /^Grants (Level|\D+$)/i.test(e.line)) continue;
-        e.line = e.line.replace(/\d+(?:\.\d+)?/g, n => String(n.includes('.') ? Math.round(Number(n) * (1 + q / 100) * 100) / 100 : Math.round(Number(n) * (1 + q / 100))));
-      }
-    }
+    // "118% increased Implicit Modifier magnitudes" (Nebulis) and catalysts:
+    // item text already holds the final values (PoB only rescales items it
+    // crafted itself or advanced copies with ranges), so nothing to do here.
     finishItem(item);
     if (item.unknown) item.unknown = item.unknown.filter(l => !/^\d+% (increased|reduced) (Implicit|Explicit) Modifier magnitudes$|^Allocates .+$|^Foil Unique/i.test(l));
     return item;
@@ -278,6 +266,15 @@
   ModDB.prototype.add = function (mod, src) { if (mod) this.mods.push(Object.assign({}, mod, { src: src || mod.src })); };
   ModDB.prototype.addAll = function (mods, src) { for (const m of mods || []) this.add(m, src); };
   // ctx: { flags, keywordFlags, skillTypes:Set, output, config }
+  // PoB's ScaleAddMod: high-precision stats (life regen %, crit chance...)
+  // keep that many decimals (floored); others drop the fraction after
+  // rounding to 2 decimals; fractional values keep 2 decimals
+  function scaleValue(m, scale) {
+    const hp = (G.highPrecision || {})[m.n];
+    const prec = (hp && hp[m.t]) || (Math.floor(m.v) !== m.v ? 2 : null);
+    if (prec) { const p = Math.pow(10, prec); return Math.floor(m.v * scale * p + 1e-9) / p; }
+    return Math.trunc(Math.round(m.v * scale * 100) / 100);
+  }
   function tagsMultiplier(mod, ctx) {
     let mult = 1;
     for (const tag of mod.g || []) {
@@ -406,9 +403,15 @@
     return s;
   };
   ModDB.prototype.more = function (ctx, ...names) {
+    // as PoB: the product for each stat name is rounded to 2 decimals
+    // (floored to its precision for high-precision stats), then multiplied
     let r = 1;
-    for (const m of this.mods) if (m.t === 'MORE' && names.includes(m.n)) { const v = valueOf(m, ctx); if (typeof v === 'number') r *= 1 + v / 100; }
-    return Math.round(r * 10000) / 10000;
+    for (const name of names) {
+      let p = 1, any = false;
+      for (const m of this.mods) if (m.t === 'MORE' && m.n === name) { const v = valueOf(m, ctx); if (typeof v === 'number') { p *= 1 + v / 100; any = true; } }
+      if (any) r *= Math.round(p * 100 + 1e-9) / 100;
+    }
+    return r;
   };
   ModDB.prototype.flag = function (ctx, ...names) {
     for (const m of this.mods) if (m.t === 'FLAG' && names.includes(m.n)) { const v = valueOf(m, ctx); if (v) return true; }
@@ -525,6 +528,12 @@
     base('Damage', 'MORE', C['object_inherent_damage_+%_final_per_frenzy_charge'], { g: [{ type: 'Multiplier', var: 'FrenzyCharge' }] });
     base('PhysicalDamageReduction', 'BASE', C['physical_damage_reduction_%_per_endurance_charge'], { g: [{ type: 'Multiplier', var: 'EnduranceCharge' }] });
 
+    // pantheon gods chosen in PoB's config: all their souls' lines, as PoB
+    for (const god of cfg.pantheon || []) {
+      const P = (G.pantheons || {})[god];
+      if (!P) continue;
+      for (const line of P.lines) { const mods = parseLine(line); if (mods) db.addAll(mods, 'Pantheon: ' + P.name); }
+    }
     // passive tree
     // allocated mastery counts ("if you have at least 6 Life Masteries allocated")
     const mastery = {};
@@ -576,7 +585,7 @@
     }
     for (const j of input.jewels || []) {
       const sc = adorned && j.corrupted && j.rarity === 'MAGIC' ? 1 + adorned / 100 : 1;
-      for (const m of j.global || j.mods || []) db.add(sc !== 1 && typeof m.v === 'number' && m.t !== 'FLAG' ? Object.assign({}, m, { v: Math.trunc(Math.round(m.v * sc * 100) / 100) }) : m, (j.name || j.base) + (sc !== 1 ? ' (The Adorned)' : ''));
+      for (const m of j.global || j.mods || []) db.add(sc !== 1 && typeof m.v === 'number' && m.t !== 'FLAG' ? Object.assign({}, m, { v: scaleValue(m, sc) }) : m, (j.name || j.base) + (sc !== 1 ? ' (The Adorned)' : ''));
       for (const l of j.unknown || []) {
         // radius effects the tree side already applied
         if (/^Requires Class \w+$|^Allocates .+ if you have the matching modifier on Forbidden (Flesh|Flame)$|^\d+% increased Effect of Jewel Socket Passive Skills containing Corrupted Magic Jewels$/i.test(l)) continue;
@@ -604,7 +613,7 @@
       for (const m of it.global || []) {
         if (!(isDuring(m) || (tincture && !/^(Local|Tincture|Flask|Duration)/.test(m.n)))) continue;
         const g = (m.g || []).filter(t => !(t && t.type === 'Condition' && t.var === 'UsingFlask'));
-        const v = typeof m.v === 'number' && m.t !== 'FLAG' ? Math.floor(m.v * scale) : m.v;
+        const v = typeof m.v === 'number' && m.t !== 'FLAG' ? scaleValue(m, scale) : m.v;
         db.add(Object.assign({}, m, { g: g.length ? g : undefined, v }), (it.name || it.base) + ' (' + slot + ')');
         any = true;
       }
@@ -613,7 +622,7 @@
       const bb = G.bases[it.base] || {};
       for (const line of bb.fb || []) {
         for (const m of parseLine(line) || []) {
-          const v = typeof m.v === 'number' && m.t !== 'FLAG' ? Math.floor(m.v * scale) : m.v;
+          const v = typeof m.v === 'number' && m.t !== 'FLAG' ? scaleValue(m, scale) : m.v;
           db.add(Object.assign({}, m, { v }), (it.name || it.base) + ' (' + slot + ')');
           any = true;
         }
@@ -1372,6 +1381,13 @@
       const text = a.itemId && a.itemId !== '0' && items[a.itemId];
       if (text && !/Cluster Jewel/.test(text)) sockets[a.nodeId] = text;
     }
+    // tattoos (and other node overrides): node id -> { name, lines }
+    const tattoos = {};
+    for (const om of ((spec && spec[1]) || '').matchAll(/<Override\b([^>]*)>([\s\S]*?)<\/Override>/g)) {
+      const a = attrsOf(om[1]);
+      const lines = unXml(om[2]).split('\n').map(l => l.trim()).filter(Boolean);
+      if (a.nodeId) tattoos[a.nodeId] = { name: a.dn || 'Tattoo', lines, raw: a };
+    }
     // PoB's Configuration tab: "Are you stationary?", "Do you have Lifetap?",
     // "Is the enemy ignited?", "# of nearby enemies"... as conditions and
     // multipliers
@@ -1391,10 +1407,11 @@
         else if ((m = /^condition(\w+)$/.exec(a.name || '')) && on) pobConfig.conditions[m[1]] = true;
         else if ((m = /^buff(\w+)$/.exec(a.name || '')) && on) pobConfig.conditions[m[1]] = true;
         else if ((m = /^multiplier(\w+)$/.exec(a.name || '')) && num > 0) pobConfig.multipliers[m[1]] = num;
+        else if (/^pantheon(Major|Minor)God$/.test(a.name || '') && a.string && a.string !== 'None') (pobConfig.pantheon = pobConfig.pantheon || []).push(a.string);
       }
     }
     return { level: Number(build.level) || 90, className: build.className || '', ascendClassName: build.ascendClassName || '',
-      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets, guardian, pobConfig };
+      mainSocketGroup: Number(build.mainSocketGroup) || 1, items, slots, groups, sockets, guardian, pobConfig, tattoos };
   }
 
   // The active skills of a socket group (supports left out).

@@ -289,10 +289,25 @@ const timeless = { conquerors: {}, keystones: {} };
   for (const m of mp.matchAll(/\["(\w+)"\]\s*=\s*\{\s*id = "?(\w+)"?, type = "(\w+)" \}/g)) timeless.conquerors[m[1]] = m[3] + '_keystone_' + m[2];
 }
 
+// pantheon gods: every soul's lines (PoB applies all of them)
+const pantheons = {};
+{
+  const pt = load(D('Pantheons.lua'), []);
+  const arr = o => Object.keys(o || {}).map(Number).sort((a, b) => a - b).map(k => o[k]);
+  for (const [k, g] of Object.entries(pt || {})) pantheons[k] = { major: !!g.isMajorGod, name: (arr(g.souls)[0] || {}).name, lines: arr(g.souls).flatMap(sl => arr(sl.mods).map(m => m.line)) };
+}
+// stats PoB keeps decimals for when scaling (data.highPrecisionMods)
+const highPrecision = {};
+{
+  const dl = fs.readFileSync(path.join(POB, 'Modules', 'Data.lua'), 'utf8');
+  const blk = /data\.highPrecisionMods = \{([\s\S]*?)\n\}/.exec(dl);
+  if (blk) for (const m of blk[1].matchAll(/\["(\w+)"\] = \{\s*\["(\w+)"\] = (\d+)/g)) (highPrecision[m[1]] = highPrecision[m[1]] || {})[m[2]] = +m[3];
+}
+
 const out = {
   source: 'Path of Building Community data (MIT), game data (c) Grinding Gear Games',
   modFlag: ModFlag, keywordFlag: KeywordFlag, skillTypes: SkillTypeMap,
-  constants, bases, gems, skills, statMap, templates, minions, timeless,
+  constants, bases, gems, skills, statMap, templates, minions, timeless, pantheons, highPrecision,
 };
 const js = `window.GAME_DATA = ${JSON.stringify(out)};\nif (typeof module !== 'undefined') module.exports = window.GAME_DATA;\n`;
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));
