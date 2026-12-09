@@ -224,3 +224,15 @@ input[type=search] { width: 100%; }
 .skGems .name.bad { border-color: var(--avoid); }
 .skGems .lvl, .skGems .q { width: 52px; }
 @media (max-width: 700px) { .itCols { flex-direction: column; } .itSlots { width: auto; max-height: 30vh; } }
+.uPick { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.uPick[hidden] { display: none; }
+#uSearch { background: var(--panel2); color: var(--text); border: 1px solid #6b3d1b; border-radius: 6px; padding: 7px 10px; font-size: 13px; }
+#uSearch:focus { outline: none; border-color: #af6025; box-shadow: 0 0 0 1px #af6025; }
+.uList { position: absolute; top: 36px; left: 0; right: 0; z-index: 5; max-height: 340px; overflow: auto; background: #0e0e10; border: 1px solid #4a4130; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.7); }
+.uList[hidden] { display: none; }
+.uItem { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: pointer; font: 13px Georgia, serif; }
+.uItem b { color: #af6025; font-weight: 600; }
+.uItem:hover, .uItem:first-child { background: #1d1812; }
+.uItem img, .uNoArt { width: 28px; height: 28px; object-fit: contain; flex: none; }
+.uEmpty { padding: 6px 8px; }
+#uVarRow select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; max-width: 260px; }

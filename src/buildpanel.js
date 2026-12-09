@@ -265,7 +265,10 @@
     $('itSlotName').textContent = SHORT[cur.key] && !cur.key.startsWith('socket:') ? `${SHORT[cur.key]} (${cur.label})` : cur.label;
     $('itText').value = cur.text;
     renderItemPreview();
+    renderUniquePicker(lastPickerSlot !== itemSlot);
+    lastPickerSlot = itemSlot;
   }
+  let lastPickerSlot = null;
   function itemHtml(it) {
     const rc = RARITY_COLOR[it.rarity] || '#ccc';
     let h = `<div class="iTitle r-${(it.rarity || 'normal').toLowerCase()}" style="color:${rc}">${esc(it.name || it.base)}${it.name && it.name !== it.base ? `<div class="iBase">${esc(it.base)}</div>` : ''}</div>`;
@@ -307,6 +310,73 @@
     });
     renderItems();
     api.toast(text ? 'Item saved' : 'Slot emptied');
+  }
+
+
+  // ---------- unique picker ----------
+  // Uniques from PoB's list (data/uniques.js) that fit the selected slot.
+  const UNIQ = (window.UNIQUES || []).map(([name, type, raw]) => ({ name, type, raw, hay: (name + '\n' + raw).toLowerCase() }));
+  const typeTags = {};
+  for (const b of Object.values(G.bases)) for (const t of b.tg || []) (typeTags[b.t] = typeTags[b.t] || new Set()).add(t);
+  const isTag = (type, tag) => !!(typeTags[type] && typeTags[type].has(tag));
+  function slotFits(slotKey, type) {
+    let s = slotKey.startsWith('guardian:') ? slotKey.slice(9) : slotKey;
+    if (s.startsWith('socket:')) return type === 'Jewel';
+    if (s === 'Weapon 1') return isTag(type, 'one_hand_weapon') || isTag(type, 'two_hand_weapon') || type === 'Fishing Rod';
+    if (s === 'Weapon 2') return isTag(type, 'one_hand_weapon') || type === 'Shield' || type === 'Quiver';
+    if (/^Ring/.test(s)) return type === 'Ring';
+    if (/^Flask/.test(s)) return type === 'Flask' || type === 'Tincture';
+    if (/^Graft/.test(s)) return type === 'Graft';
+    return type === s;
+  }
+  let uPicked = null;   // { u, variant } last unique picked for this slot
+  function renderUniquePicker(reset) {
+    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type));
+    $('uPick').hidden = !fits.length;
+    if (reset) { $('uSearch').value = ''; $('uList').hidden = true; uPicked = null; }
+    const cur = $('itText').value.trim();
+    if (!uPicked || !cur.startsWith('Rarity: UNIQUE\n' + uPicked.u.name + '\n')) {
+      // show variants for a unique that's already in the slot
+      uPicked = null;
+      const nm = cur.split('\n')[1];
+      const u = /^Rarity: UNIQUE/i.test(cur) && fits.find(x => x.name === nm);
+      if (u) uPicked = { u, variant: null };
+    }
+    const vr = uPicked && C.uniqueText(uPicked.u.name, uPicked.u.raw).variants;
+    $('uVarRow').hidden = !(vr && vr.length > 1);
+    if (vr && vr.length > 1) {
+      const v = uPicked.variant || C.uniqueText(uPicked.u.name, uPicked.u.raw).variant;
+      $('uVar').innerHTML = vr.map((n, i) => `<option value="${i + 1}"${i + 1 === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
+    }
+  }
+  function searchUniques() {
+    const q = $('uSearch').value.trim().toLowerCase();
+    const box = $('uList');
+    const words = q.split(/\s+/).filter(Boolean);
+    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type) && words.every(w => u.hay.includes(w)));
+    if (!q && document.activeElement !== $('uSearch')) { box.hidden = true; return; }
+    box.hidden = false;
+    if (!fits.length) { box.innerHTML = '<div class="muted small uEmpty">No uniques match</div>'; return; }
+    const shown = fits.slice(0, 80);
+    box.innerHTML = shown.map((u, i) => {
+      const t = C.uniqueText(u.name, u.raw);
+      const base = t.text.split('\n')[2];
+      const art = artUrl({ rarity: 'UNIQUE', name: u.name, base });
+      return `<div class="uItem" data-i="${i}">${art ? `<img src="${art}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="uNoArt"></span>'}<span><b>${esc(u.name)}</b><span class="muted small"> ${esc(base)}</span></span></div>`;
+    }).join('') + (fits.length > shown.length ? `<div class="muted small uEmpty">${fits.length - shown.length} more: type more to narrow it down</div>` : '');
+    box.querySelectorAll('.uItem').forEach(el => {
+      el.onmousedown = e => e.preventDefault();
+      el.onclick = () => pickUnique(shown[Number(el.dataset.i)]);
+    });
+  }
+  function pickUnique(u, variant) {
+    const t = C.uniqueText(u.name, u.raw, variant);
+    uPicked = { u, variant: t.variant };
+    $('itText').value = t.text;
+    $('uList').hidden = true;
+    $('uSearch').value = '';
+    $('uSearch').blur();
+    saveItem();
   }
 
   // ---------- skills dialog ----------
@@ -393,6 +463,14 @@
     $('itemsBtn').onclick = () => openItems();
     $('skillsBtn').onclick = openSkills;
     $('itText').oninput = renderItemPreview;
+    $('uSearch').oninput = searchUniques;
+    $('uSearch').onfocus = searchUniques;
+    $('uSearch').onblur = () => setTimeout(() => { $('uList').hidden = true; }, 150);
+    $('uSearch').onkeydown = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); $('uList').hidden = true; $('uSearch').blur(); }
+      if (e.key === 'Enter') { const first = $('uList').querySelector('.uItem'); if (first) first.click(); }
+    };
+    $('uVar').onchange = e => { if (uPicked) pickUnique(uPicked.u, Number(e.target.value)); };
     $('itSave').onclick = saveItem;
     $('itClear').onclick = () => { $('itText').value = ''; saveItem(); };
     $('itClose').onclick = () => { $('itDialog').hidden = true; tipEl().hidden = true; };

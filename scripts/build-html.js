@@ -11,7 +11,7 @@ html = html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
 html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">');
 html = html.replace('<link rel="stylesheet" href="style.css">', () => `<style>\n${src('style.css')}</style>`);
 const workerSource = src('graph.js') + '\n' + src('solver.js') + '\n' + src('worker.js').replace(/importScripts\([^)]*\);/, '');
-const scripts = ['data/passive.js', 'data/atlas.js', 'graph.js', 'solver.js', 'treelink.js', 'clusters.js', 'steps.js', 'data/game.js', 'data/item-art.js', 'calc.js', 'timeless.js', 'buildpanel.js'];
+const scripts = ['data/passive.js', 'data/atlas.js', 'graph.js', 'solver.js', 'treelink.js', 'clusters.js', 'steps.js', 'data/game.js', 'data/item-art.js', 'data/uniques.js', 'calc.js', 'timeless.js', 'buildpanel.js'];
 let inline = scripts.map(f => `<script>\n${safe(src(f))}</script>`).join('\n  ');
 // in-game sprite sheets, embedded as base64
 const assetDir = path.join(__dirname, '..', 'src', 'assets');

@@ -167,6 +167,11 @@
       <div class="itCols">
         <div id="itDoll" class="itDoll"></div>
         <div class="itEdit">
+          <div id="uPick" class="uPick">
+            <input id="uSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search uniques for this slot (name, base or any mod)">
+            <div id="uList" class="uList" hidden></div>
+            <div id="uVarRow" class="small" hidden>Variant <select id="uVar"></select> <span class="muted">Ranges are at their top roll; edit the text to change them.</span></div>
+          </div>
           <div class="small"><b id="itSlotName"></b></div>
           <textarea id="itText" rows="9" spellcheck="false" placeholder="Paste the item text (in game: hover the item, Ctrl+C)"></textarea>
           <div class="buttons"><button id="itSave" class="primary">Save to this slot</button><button id="itClear">Empty slot</button></div>
@@ -205,6 +210,7 @@
   <script src="steps.js"></script>
   <script src="data/game.js"></script>
   <script src="data/item-art.js"></script>
+  <script src="data/uniques.js"></script>
   <script src="calc.js"></script>
   <script src="timeless.js"></script>
   <script src="buildpanel.js"></script>

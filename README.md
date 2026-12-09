@@ -46,7 +46,11 @@ Rebuild it with `npm run build:html`.
   as can full power, frenzy and endurance charges.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
-    tooltip, click it to edit. Slots show the item's in-game picture. Covers every slot plus the jewels in your allocated sockets. Paste an
+    tooltip, click it to edit. Slots show the item's in-game picture.
+    Above the slot's text box, "Search uniques for this slot" finds uniques
+    that fit the slot by name, base or any mod word; picking one fills the
+    slot (top rolls, current version; a Variant list appears for uniques with
+    versions or choices). Covers every slot plus the jewels in your allocated sockets. Paste an
     item's text: in game hover it and press Ctrl+C, or copy it from Path of
     Building or the trade site. The preview shows its weapon damage or
     defences and greys out lines the calculator doesn't understand.
@@ -297,6 +301,10 @@ template, so any roll of a known line is understood. To update, check out
 PathOfBuildingCommunity/PathOfBuilding and run
 `npm run gamedata -- <path to PathOfBuilding/src>`. The Lua files are read
 as data (`scripts/luadata.js`), never run.
+
+The unique list (`src/data/uniques.js`) comes from PoB's `Data/Uniques/*.lua`
+(same licence); refresh it with `npm run uniques -- <path to PathOfBuilding/src>`.
+Watcher's Eye and other generated uniques aren't in it yet.
 
 Item pictures in the Items dialog are Grinding Gear Games' own art, loaded
 from their CDN (`web.poecdn.com/image/Art/2DItems/...`) when the dialog

@@ -1418,7 +1418,40 @@
   const activeGems = group => (group.gems || []).filter(g => g.enabled !== false && G.skills[g.skillId] && !G.skills[g.skillId].sup);
   const supportGems = group => (group.gems || []).filter(g => g.enabled !== false && G.skills[g.skillId] && G.skills[g.skillId].sup);
 
-  const api = { parseLine, parseItem, calculate, readPobBuild, skillStats, activeGems, supportGems, SLOT_NAMES, GUARDIAN_SLOTS };
+  // PoB unique text (with "Variant:" lines and {variant:n} tags, from
+  // data/uniques.js) -> item text for one variant, every range at its top
+  // roll. Returns { text, variants: [names], variant }.
+  function uniqueText(name, raw, variant) {
+    const lines = raw.split('\n');
+    const variants = lines.filter(l => /^Variant:/i.test(l)).map(l => l.replace(/^Variant:\s*/i, ''));
+    const sel = lines.find(l => /^Selected Variant:\s*\d+/i.test(l));
+    const v = variant || (sel ? Number(sel.match(/\d+/)[0]) : variants.length);
+    const strip = l => l.replace(/^(\{[^}]*\})+/, '');
+    const inV = l => { const vt = l.match(/^(?:\{[^}]*\})*?\{variant:([\d,]+)\}/); return !vt || !v || vt[1].split(',').map(Number).includes(v); };
+    const top = t => t.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (_, a, b) => b);
+    let base = null, implicitCount = null;
+    const head = [], imp = [], exp = [];
+    for (const l of lines) {
+      if (/^(Variant|Selected Variant):/i.test(l)) continue;
+      const im = l.match(/^Implicits:\s*(\d+)/i);
+      if (im) { implicitCount = Number(im[1]); continue; }
+      if (implicitCount === null) {
+        if (G.bases[strip(l)]) { if (!base && inV(l)) base = strip(l); continue; }
+        if (/^[A-Z][A-Za-z ]*:/.test(l) || /^(Shaper|Elder|Crusader|Hunter|Redeemer|Warlord|Synthesised|Fractured) Item$/i.test(l)) {
+          if (/^(Radius|Limited to|Sockets):/i.test(l)) head.push(l);
+          continue;
+        }
+      }
+      if (implicitCount !== null && implicitCount > 0) { implicitCount--; if (inV(l)) { const t = top(strip(l)).trim(); if (t) imp.push(t); } continue; }
+      if (!inV(l)) continue;
+      const t = top(strip(l)).trim();
+      if (t) exp.push(t);
+    }
+    const text = ['Rarity: UNIQUE', name, base || '', ...head, `Implicits: ${imp.length}`, ...imp, ...exp].join('\n');
+    return { text, variants, variant: v };
+  }
+
+  const api = { uniqueText, parseLine, parseItem, calculate, readPobBuild, skillStats, activeGems, supportGems, SLOT_NAMES, GUARDIAN_SLOTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Calc = api;
 })(typeof window !== 'undefined' ? window : globalThis);
