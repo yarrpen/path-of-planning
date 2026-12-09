@@ -1,10 +1,10 @@
 /* Path of Planning: the games and trees the planner knows.
-   The core (renderer, solver, search, stat totals, overlay, build files) is
-   shared. What differs per game and per tree is declared here, and the app
-   asks for a feature (Games.has(kind, 'clusters')) instead of testing which
-   tree it is on. Rules that need code live in a game module
-   (src/games/<game>/rules.js, registered with Games.define), which the core
-   calls through named hooks while one of that game's trees is open. */
+   The core (src/core: renderer, solver, search, stat totals, overlay, build
+   files) is shared. Simple per-tree facts are declared here, and the core
+   asks for them (Games.has(kind, 'classes')) instead of testing which tree
+   it is on. Everything a game does with code lives in its modules
+   (src/games/<game>/*.js, registered with Games.define), which the core
+   calls through named hooks while one of their trees is open. */
 (function (global) {
   'use strict';
   const GAMES = {
@@ -18,19 +18,15 @@
   // Features per tree:
   //   classes     class start, class and ascendancy pickers, ascendancy bubbles
   //   bloodlines  PoE1 Bloodline ascendancies (shared ascendancy points)
-  //   clusters    PoE1 cluster jewels
-  //   jewelBox    unique / timeless jewels in sockets, radius effects
-  //   calcs       items, skills and the character calcs (PoE1 data)
-  //   mechanics   atlas league-mechanic highlight groups
-  //   pobCode     the build copies as a Path of Building code (else a tree link)
+  //   pobCode     the build copies as a Path of Building code (else this app's build code)
   const TREES = {
     passive: {
       game: 'poe1', label: 'Passive tree', defaultClass: 3,
-      classes: true, bloodlines: true, clusters: true, jewelBox: true, calcs: true, pobCode: true,
+      classes: true, bloodlines: true, pobCode: true,
       versionText: v => `Official passive tree data ${v} (Covens)`,
     },
     atlas: {
-      game: 'poe1', label: 'Atlas tree', defaultClass: 0, mechanics: true,
+      game: 'poe1', label: 'Atlas tree', defaultClass: 0,
       versionText: v => `Official atlas tree data ${v} (Covens)`,
     },
     poe2: {
@@ -43,9 +39,11 @@
     GAMES, TREES,
     gameOf: kind => (TREES[kind] || TREES.passive).game,
     has: (kind, feature) => !!(TREES[kind] && TREES[kind][feature]),
-    // game modules: Games.define('poe2', core => hooks); the core installs them at start
+    // game modules: Games.define('poe2', (core, shared) => hooks, { kinds: [...] }).
+    // The core installs them at start, in script order; a module serves its
+    // game's trees unless kinds narrows that. shared is one object per game.
     factories: [],
-    define(game, factory) { this.factories.push([game, factory]); },
+    define(game, factory, opts) { this.factories.push([game, factory, opts]); },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Games = api;
