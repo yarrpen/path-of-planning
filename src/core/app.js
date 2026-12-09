@@ -59,17 +59,10 @@
   }
   // Which sprites make up a node: [sheet, key] for the icon, then the frame.
   function nodeParts(data, n, alloc) {
-    const ic = n.attr && data.kind === 'poe2' ? attrNode(n).ic : n.ic;
-    const icon = ic !== undefined ? data.icons[ic] : null;
+    const own = firstOf(data.kind, 'nodeParts', data, n, alloc);
+    if (own) return own;
+    const icon = n.ic !== undefined ? data.icons[n.ic] : null;
     const A = alloc ? 'Active' : 'Inactive';
-    if (data.kind === 'poe2') {
-      if (n.type === 'ascStart') return [['frame', 'AscendancyStartNode']];
-      if (n.type === 'start') return [];
-      if (n.asc !== undefined) {
-        const big = n.type === 'notable' || n.mc;
-        return [[(big ? 'notable' : 'normal') + A, icon], ['frame', `AscendancyFrame${big ? 'Notable' : 'Normal'}${alloc ? 'Allocated' : 'Unallocated'}`]];
-      }
-    }
     if (n.asc !== undefined) {
       const sh = Object.entries(data.sprites.sheets).find(([k, v]) => (k === 'ascendancy' || /Bloodline$/.test(k)) && v.coords['Classes' + n.asc]);
       const key = sh ? sh[0] : 'ascendancy';
@@ -238,72 +231,28 @@
   const S = () => state[state.kind];
   // does the open tree have this feature? (src/games.js)
   const F = feature => Games.has(state.kind, feature);
+  // ---------- game modules (src/games/*/): hooks the core calls on the open tree ----------
+  // Each module is installed once with the core's interface (below) and says
+  // which trees it serves. hook() calls every active module, first() returns
+  // the first answer.
+  let modules = [];
+  const activeOn = kind => modules.filter(m => m.kinds.includes(kind));
+  const hook = (name, ...a) => { for (const m of activeOn(state.kind)) if (m[name]) m[name](...a); };
+  const first = (name, ...a) => firstOf(state.kind, name, ...a);
+  function firstOf(kind, name, ...a) {
+    for (const m of activeOn(kind)) if (m[name]) { const v = m[name](...a); if (v !== undefined) return v; }
+    return undefined;
+  }
+  const collect = (name, ...a) => activeOn(state.kind).map(m => (m[name] ? m[name](...a) || '' : '')).join('');
   // PoE2 class starts are shared by two classes (Witch and Sorceress...)
   const classesOf = n => (Array.isArray(n.cls) ? n.cls : [n.cls]);
   // PoE2's export lists classes that aren't in the game yet: they have no ascendancies
   const playable = ci => T().data.kind !== 'poe2' || (T().data.ascendancies || []).some(a => a.cls === ci);
   const startName = n => { const d = T().data, l = classesOf(n).filter(playable); return (l.length ? l : classesOf(n)).map(ci => d.classes[ci]).join(' / '); };
-  // PoE2: nodes that only exist with an ascendancy (the Oracle's hidden passives)
-  const nodeShown = n => ascShown(n) && (!n.uc || S().ascendancy === n.uc.a);
-  // PoE2 attribute passives: Strength, Dexterity or Intelligence, per node or the default
-  const ATTRS = { str: 'Strength', dex: 'Dexterity', int: 'Intelligence' };
-  function attrDefault() {
-    const st = S();
-    if (st.attrDefault) return st.attrDefault;
-    const a = (T().data.classAttr || [])[st.classIndex] || [1, 0, 0];
-    return ['str', 'dex', 'int'][a.indexOf(Math.max(...a))];
-  }
-  const attrOf = n => (S().attrs || {})[n.id] || attrDefault();
-  // what an attribute node gives with its current pick: {name, s, ic}
-  const attrNode = n => { const d = T().data; return d.overrides[d.attributes[attrOf(n)]] || n; };
-  const nodeStats = n => (n.attr && F('attributes') ? attrNode(n).s : n.s);
-  // PoE2 class overrides: a few passives near each start change with the class
-  let overridesFor = null;
-  function applyOverrides() {
-    if (!F('overrides')) return;
-    const t = T(), d = t.data, ci = S().classIndex;
-    if (overridesFor === ci) return;
-    overridesFor = ci;
-    const ov = (d.classOverrides || [])[ci] || {};
-    d.nodes.forEach((n, i) => {
-      if (n._base) { Object.assign(n, n._base); delete n._base; }
-      const k = ov[n.id];
-      if (k === undefined) return;
-      const o = d.overrides[k];
-      n._base = { name: n.name, s: n.s, ic: n.ic };
-      n.name = o.name; n.s = o.s; if (o.ic !== undefined) n.ic = o.ic;
-      n._r = 0;
-    });
-    d.nodes.forEach((n, i) => { t.searchText[i] = (n.name + '\n' + n.s.join('\n')).toLowerCase(); });
-    t.searchToks = null;
-  }
-  // PoE2 weapon sets: targets tagged set I or II; path nodes that only lead to
-  // one set's targets are paid from that set's points. index -> 1 | 2
-  let wsetOf = new Map();
-  let wsetMode = 0;   // what a click adds: 0 shared, 1 set I, 2 set II
-  function weaponSets() {
-    wsetOf = new Map();
-    if (!F('weaponSets')) return;
-    const st = S(), tags = st.wsets || {};
-    if (!Object.keys(tags).length) return;
-    const root = rootIndex(), adj = new Map();
-    for (const [a, b] of result.edges) { if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []); adj.get(a).push(b); adj.get(b).push(a); }
-    // tags below each node: bit 1 shared target, bit 2 set I, bit 4 set II
-    const below = new Map(), order = [], parent = new Map([[root, -1]]);
-    for (let q = [root], k = 0; k < q.length; k++) { order.push(q[k]); for (const w of adj.get(q[k]) || []) if (!parent.has(w)) { parent.set(w, q[k]); q.push(w); } }
-    const targetIdx = new Set([...st.targets, ...(st.fixed || [])].map(idxOf));
-    for (let k = order.length - 1; k >= 0; k--) {
-      const v = order[k], n = T().data.nodes[v];
-      let m = below.get(v) || 0;
-      if (targetIdx.has(v)) m |= tags[n.id] === 1 ? 2 : tags[n.id] === 2 ? 4 : 1;
-      below.set(v, m);
-      const p = parent.get(v);
-      if (p !== undefined && p !== -1) below.set(p, (below.get(p) || 0) | m);
-    }
-    for (const [v, m] of below) if (v !== root && (m === 2 || m === 4)) wsetOf.set(v, m === 2 ? 1 : 2);
-  }
-  const WSET_COLOR = { 1: '#e0735c', 2: '#5cc98a' };
-  const WSET_NAME = { 1: 'Weapon set I', 2: 'Weapon set II' };
+  // nodes a game module hides (PoE2: the Oracle's hidden passives without the Oracle)
+  const nodeShown = n => ascShown(n) && !first('hidden', n);
+  // a node's stat lines (a game module can change them: PoE2 attribute picks)
+  const nodeStats = n => first('nodeStats', n) || n.s;
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
   const idxOf = id => T().byId.get(id);
   // Ascendancy nodes only count (and show) for the chosen ascendancy and Bloodline.
@@ -319,8 +268,7 @@
     if (!F('classes')) return;
     const t = T(), data = t.data, st = S();
     const planned = [...new Set([...st.targets, ...(st.fixed || [])])];
-    // a hidden passive the ascendancy unlocks needs the ascendancy node that unlocks it
-    for (const id of planned.slice()) { const i = idxOf(id), n = i !== undefined && data.nodes[i]; if (n && n.uc && st.ascendancy === n.uc.a) planned.push(...n.uc.n); }
+    hook('ascWant', planned, st);
     const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascShown(data.nodes[i]));
     for (const id of [st.ascendancy, st.bloodline]) {
       const info = id && t.ascInfo.get(id);
@@ -522,18 +470,7 @@
     ctx.strokeStyle = '#e0b45c';
     ctx.lineWidth = Math.max(18, 3 * px);
     drawEdges(true);
-    // weapon set paths in their set's colour
-    for (const ws of wsetOf.size ? [1, 2] : []) {
-      ctx.beginPath();
-      for (const e of edgeGeo) {
-        if (!allocatedEdges.has(e.a * 100000 + e.b) || (wsetOf.get(e.a) || wsetOf.get(e.b)) !== ws) continue;
-        const A = data.nodes[e.a], B = data.nodes[e.b];
-        ctx.moveTo(A.x, A.y);
-        if (e.arc) ctx.arc(e.cx, e.cy, e.r, e.a1, e.a2, e.a2 < e.a1); else ctx.lineTo(B.x, B.y);
-      }
-      ctx.strokeStyle = WSET_COLOR[ws];
-      ctx.stroke();
-    }
+    hook('drawPaths', edgeGeo, data);
     if (F('classes')) {
       for (const on of [false, true]) {
         ctx.beginPath();
@@ -610,8 +547,9 @@
     }
     drawJewelArt(px);
     function decorate(i, n, r) {
-      if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), wsetOf.has(i) ? WSET_COLOR[wsetOf.get(i)] : '#ff8a3d', Math.max(14, 2.5 * px));
-      else if (wsetOf.has(i)) ring(n.x, n.y, r + Math.max(10, 2 * px), WSET_COLOR[wsetOf.get(i)], Math.max(8, 1.5 * px));
+      const pc = first('pathColor', i);
+      if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), pc || '#ff8a3d', Math.max(14, 2.5 * px));
+      else if (pc) ring(n.x, n.y, r + Math.max(10, 2 * px), pc, Math.max(8, 1.5 * px));
       if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), searchClose.has(i) ? '#ffb02d' : '#ff2d2d', Math.max(16, 3 * px)); }
       if (i === hover) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
       if (avoid.has(i)) {
@@ -1010,7 +948,7 @@
 
   function recompute() {
     updateCopyLabel();
-    applyOverrides();
+    hook('beforeSolve');
     const st = S();
     const root = rootIndex();
     refreshClusters();
@@ -1020,8 +958,7 @@
       .map(idxOf).filter(i => i !== undefined && !isAsc(T().data.nodes[i]));
     solveAscendancies();
     const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
-    // passives an ascendancy hasn't unlocked can't be walked through
-    T().data.nodes.forEach((n, i) => { if (n.uc && st.ascendancy !== n.uc.a) avoid.push(i); });
+    hook('avoid', avoid);
     solveId++;
     $('solverStatus').textContent = 'Finding the cheapest path...';
     if (worker) {
@@ -1037,7 +974,7 @@
 
   function applyResult(res) {
     result = res;
-    weaponSets();
+    hook('afterSolve');
     allocated = new Set(res.nodes);
     for (const i of ascAllocated) allocated.add(i);
     refreshClusters();
@@ -1348,26 +1285,13 @@
     $('version').textContent = Games.TREES[state.kind].versionText(data.version);
     $('classRow').hidden = !F('classes');
     $('wipeAll').hidden = !F('classes');
-    $('attrRow').hidden = !F('attributes');
-    $('wsetRow').hidden = !F('weaponSets');
 
-    // PoE2: weapon set nodes come from their own points; some ascendancy nodes grant points
-    let inSet = [0, 0, 0];
-    for (const v of wsetOf.values()) inSet[v]++;
-    const granted = [...allocated].reduce((t, i) => t + (data.nodes[i].gp || 0), 0);
-    const used = result.cost + clusterCost() - inSet[1] - inSet[2];
-    const total = data.points + granted;
-    if (F('weaponSets')) {
-      const sp = data.weaponSetPoints;
-      $('wsetPoints').innerHTML = [1, 2].map(k => `<span class="${inSet[k] > sp ? 'over' : ''}" style="color:${WSET_COLOR[k]}">${WSET_NAME[k]}: ${inSet[k]} / ${sp}</span>`).join(' &middot; ');
-      for (const k of [0, 1, 2]) $('wsetMode' + k).classList.toggle('active', wsetMode === k);
-    }
-    if (F('attributes')) {
-      $('attrDefault').value = attrDefault();
-      const counts = { str: 0, dex: 0, int: 0 };
-      for (const i of allocated) { const n = data.nodes[i]; if (n.attr) counts[attrOf(n)]++; }
-      $('attrCount').textContent = Object.values(counts).some(Boolean) ? Object.entries(counts).filter(([, v]) => v).map(([k, v]) => `${v} ${ATTRS[k]}`).join(', ') : '';
-    }
+    // points: game modules adjust them (PoE2: weapon set points, granted points)
+    const budget = { used: result.cost + clusterCost(), total: data.points, ascNote: '' };
+    hook('budget', budget);
+    const { used, total } = budget;
+    // each module shows or hides its own panel rows
+    for (const m of modules) if (m.panel) m.panel(m.kinds.includes(state.kind), budget);
     $('pointsUsed').textContent = used;
     $('pointsTotal').textContent = total;
     const over = used > total;
@@ -1377,7 +1301,7 @@
     const hasAsc = F('classes') && (st.ascendancy || st.bloodline);
     $('ascPoints').hidden = !hasAsc;
     if (hasAsc) {
-      $('ascPoints').textContent = `Ascendancy: ${ascPoints} / ${ASC_POINTS} points` + (st.bloodline ? ' (Bloodline nodes share them)' : '') + (granted ? ` · +${granted} passive point${granted > 1 ? 's' : ''} from it` : '');
+      $('ascPoints').textContent = `Ascendancy: ${ascPoints} / ${ASC_POINTS} points` + (st.bloodline ? ' (Bloodline nodes share them)' : '') + budget.ascNote;
       $('ascPoints').classList.toggle('over', ascPoints > ASC_POINTS);
     }
     const tc = st.targets.length;
@@ -2127,20 +2051,10 @@
       if (st.fixed) st.fixed = st.fixed.filter(x => !siblings.includes(x));
     }
     const at = st.targets.indexOf(id);
-    // weapon sets: a click in another set's mode moves the target to that set
-    if (F('weaponSets') && at >= 0 && ((st.wsets || {})[id] || 0) !== wsetMode) {
-      st.wsets = st.wsets || {};
-      if (wsetMode) st.wsets[id] = wsetMode; else delete st.wsets[id];
-      save(); recompute();
-      return;
-    }
-    if (F('weaponSets') && at < 0) {
-      st.wsets = st.wsets || {};
-      if (wsetMode && !isAsc(n)) st.wsets[id] = wsetMode; else delete st.wsets[id];
-    }
+    // a game module can take the click (PoE2: move a target to another weapon set)
+    if (first('toggleTarget', n, at, st)) return;
     if (at >= 0 || (st.fixed && st.fixed.includes(id))) {
       if (at >= 0) st.targets.splice(at, 1);
-      if (st.wsets) delete st.wsets[id];
       delete st.choices[id];
       if (st.fixed) st.fixed = st.fixed.filter(x => x !== id);
       if (st.jewels && st.jewels[id]) dropJewel(id);
@@ -2292,16 +2206,16 @@
   function buildObject() {
     const st = S();
     const data = T().data;
-    return {
+    const obj = {
       app: 'poe-tree-planner', tree: state.kind, version: data.version,
       class: F('classes') ? data.classes[st.classIndex] : undefined,
       classIndex: st.classIndex, targets: st.targets, avoid: st.avoid, choices: st.choices,
       allocated: result.nodes.map(i => data.nodes[i].id), points: result.cost + clusterCost(),
       jewels: st.jewels && Object.keys(st.jewels).length ? st.jewels : undefined,
       ascendancy: st.ascendancy || undefined, bloodline: st.bloodline || undefined, build: st.build || undefined,
-      wsets: st.wsets && Object.keys(st.wsets).length ? st.wsets : undefined,
-      attrs: st.attrs && Object.keys(st.attrs).length ? st.attrs : undefined, attrDefault: st.attrDefault || undefined,
     };
+    hook('saveBuild', obj, st);
+    return obj;
   }
   function loadBuild(obj) {
     if (!obj || obj.app !== 'poe-tree-planner' || !trees[obj.tree]) throw new Error('Not a planner build');
@@ -2315,8 +2229,8 @@
       jewels: obj.jewels && typeof obj.jewels === 'object' ? obj.jewels : {},
       highlight: state[obj.tree].highlight || [], autoSelect: state[obj.tree].autoSelect,
       ascendancy: obj.ascendancy || null, bloodline: obj.bloodline || null, build: obj.build || state[obj.tree].build,
-      wsets: obj.wsets || {}, attrs: obj.attrs || {}, attrDefault: obj.attrDefault || null,
     };
+    hook('loadBuild', obj, state[obj.tree]);
     save();
     $('classSelect').value = S().classIndex;
     renderAscSelects();
@@ -2620,10 +2534,7 @@
     let html = `<div class="tname">${esc(n.type === 'start' && n.cls !== undefined ? startName(n) + ' start' : n.name || '(unnamed)')}</div>`;
     html += `<div class="ttype">${TYPE_NAME[n.type]}${state.kind === 'atlas' && n.m !== undefined ? ' · ' + esc(mechanics[n.m]) : ''}</div>`;
     for (const s of nodeStats(n)) html += `<div class="tstat">${esc(s)}</div>`;
-    if (n.attr && F('attributes')) html += `<div class="trem">Attribute passive: ${ATTRS[attrOf(n)]}. Hover and press S, D or I to change it.</div>`;
-    if (n.uc) html += `<div class="trem">Only with the ${esc((T().ascInfo.get(n.uc.a) || {}).name || n.uc.a)} ascendancy</div>`;
-    if (n.gp) html += `<div class="trem">Grants ${n.gp} passive skill point${n.gp > 1 ? 's' : ''}</div>`;
-    if (wsetOf.has(i)) html += `<div class="trem" style="color:${WSET_COLOR[wsetOf.get(i)]}">${WSET_NAME[wsetOf.get(i)]}</div>`;
+    html += collect('tooltip', n, i, esc);
     if (n.choices) {
       const chosen = st.choices[n.id];
       html += `<div class="trem">${n.type === 'mastery' ? 'Mastery effects' : 'Options'}:</div>`;
@@ -2667,8 +2578,6 @@
   }
   $('gamePoe1').onclick = () => switchGame('poe1');
   $('gamePoe2').onclick = () => switchGame('poe2');
-  for (const k of [0, 1, 2]) $('wsetMode' + k).onclick = () => { wsetMode = k; renderPanel(); };
-  $('attrDefault').onchange = e => { pushHistory(); S().attrDefault = e.target.value; save(); renderPanel(); dirty = true; };
   $('classSelect').onchange = e => setClass(Number(e.target.value));
   $('ascSelect').onchange = e => setAscendancy('class', e.target.value);
   $('bloodSelect').onchange = e => setAscendancy('bloodline', e.target.value);
@@ -2681,7 +2590,8 @@
     if (empty) { if (all) toast('Nothing to clear'); return; }
     pushHistory();
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
-    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {}; st.wsets = {};
+    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {};
+    hook('clear', st, 'tree');
     if (all) { st.avoid = []; st.highlight = []; statKey = null; }
     save(); recompute();
     toast(all ? `Started over on the ${state.kind} tree (Ctrl+Z to undo)` : 'Cleared (Ctrl+Z to undo)');
@@ -2696,7 +2606,7 @@
     pushHistory();
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
     st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {}; st.avoid = []; st.highlight = []; statKey = null;
-    st.wsets = {}; st.attrs = {}; st.attrDefault = null;
+    hook('clear', st, 'character');
     st.classIndex = d.classIndex; st.ascendancy = null; st.bloodline = null; delete st.build;
     $('classSelect').value = st.classIndex;
     save(); renderAscSelects(); recompute();
@@ -2861,19 +2771,18 @@
     if ((e.ctrlKey || e.metaKey) && !typing && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select(); }
-    // PoE2: S / D / I on a hovered attribute passive picks its attribute
-    const pick = { s: 'str', d: 'dex', i: 'int' }[e.key.toLowerCase()];
-    if (pick && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && hover >= 0 && F('attributes') && T().data.nodes[hover].attr) {
-      pushHistory();
-      const st = S(), id = T().data.nodes[hover].id;
-      st.attrs = st.attrs || {};
-      if (pick === attrDefault() && !st.attrDefault) delete st.attrs[id]; else st.attrs[id] = pick;
-      save(); renderPanel(); dirty = true;
-      const r = canvas.getBoundingClientRect(), n = T().data.nodes[hover], [sx, sy] = toScreen(n.x, n.y);
-      showTooltip(hover, sx, sy);
-    }
+    hook('key', e, typing);
   });
   window.addEventListener('resize', resize);
+
+  // game modules (src/games/*/rules.js): they get this view of the core
+  const core = {
+    $, T, S, idxOf, rootIndex, isAsc, toScreen, showTooltip, pushHistory, save, renderPanel, recompute,
+    redraw: () => { dirty = true; },
+    get state() { return state; }, get result() { return result; }, get allocated() { return allocated; },
+    get allocatedEdges() { return allocatedEdges; }, get hover() { return hover; }, get view() { return view; }, get ctx() { return ctx; },
+  };
+  modules = Games.factories.map(([game, make]) => Object.assign({ kinds: Games.GAMES[game].trees }, make(core)));
 
   // test hook
   window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, worldToScreen: (x, y) => toScreen(x, y), toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };

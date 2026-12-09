@@ -2,7 +2,9 @@
    The core (renderer, solver, search, stat totals, overlay, build files) is
    shared. What differs per game and per tree is declared here, and the app
    asks for a feature (Games.has(kind, 'clusters')) instead of testing which
-   tree it is on. A new game or tree is a data file plus an entry below. */
+   tree it is on. Rules that need code live in a game module
+   (src/games/<game>/rules.js, registered with Games.define), which the core
+   calls through named hooks while one of that game's trees is open. */
 (function (global) {
   'use strict';
   const GAMES = {
@@ -20,9 +22,6 @@
   //   jewelBox    unique / timeless jewels in sockets, radius effects
   //   calcs       items, skills and the character calcs (PoE1 data)
   //   mechanics   atlas league-mechanic highlight groups
-  //   weaponSets  PoE2 weapon set passives (two extra point pools)
-  //   attributes  PoE2 attribute nodes (pick Strength, Dexterity or Intelligence)
-  //   overrides   PoE2 passives that change per class
   //   pobCode     the build copies as a Path of Building code (else a tree link)
   const TREES = {
     passive: {
@@ -36,7 +35,7 @@
     },
     poe2: {
       game: 'poe2', label: 'Passive tree', defaultClass: 1,
-      classes: true, weaponSets: true, attributes: true, overrides: true,
+      classes: true,
       versionText: v => `Official Path of Exile 2 passive tree data ${v}`,
     },
   };
@@ -44,6 +43,9 @@
     GAMES, TREES,
     gameOf: kind => (TREES[kind] || TREES.passive).game,
     has: (kind, feature) => !!(TREES[kind] && TREES[kind][feature]),
+    // game modules: Games.define('poe2', core => hooks); the core installs them at start
+    factories: [],
+    define(game, factory) { this.factories.push([game, factory]); },
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Games = api;

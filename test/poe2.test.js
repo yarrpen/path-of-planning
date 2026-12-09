@@ -11,7 +11,7 @@ const { buildGraph, startIndexFor } = require(src('core/graph.js'));
 
 // games: every tree belongs to a game, PoE2 has no atlas yet
 for (const [kind, t] of Object.entries(Games.TREES)) assert(Games.GAMES[t.game].trees.includes(kind), kind);
-assert(Games.has('poe2', 'weaponSets') && !Games.has('poe2', 'clusters') && Games.has('passive', 'clusters'));
+assert(Games.has('poe2', 'classes') && !Games.has('poe2', 'clusters') && Games.has('passive', 'clusters'));
 assert(Games.GAMES.poe2.pending.atlas);
 
 // data shape
