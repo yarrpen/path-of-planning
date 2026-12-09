@@ -44,6 +44,13 @@ Rebuild it with `npm run build:html`.
   converted damage counts modifiers to both types), mitigation last. Auras
   and heralds in enabled socket groups count (switch that off under Options),
   as can full power, frenzy and endurance charges.
+  - **Jewels on the tree**: click a jewel socket to select it. A small box
+    opens beside it (screen sized, follows pan and zoom, flips side near the
+    edge) showing its jewel and a search over unique jewels; picking one
+    sockets it. Clicking a socket that's already in the plan opens the box;
+    "Remove socket from plan" takes it out. Jewels with a radius draw their
+    ring on the tree like Path of Building (Thread of Hope draws its ring);
+    hovering a jewel in the list previews its radius as a dashed ring.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
     tooltip, click it to edit. Slots show the item's in-game picture.

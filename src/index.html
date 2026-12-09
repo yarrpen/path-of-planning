@@ -11,6 +11,13 @@
     <main id="stage">
       <canvas id="tree"></canvas>
       <div id="tooltip" hidden></div>
+      <div id="jewelBox" class="jBox" hidden>
+        <div class="jbHead"><span id="jbTitle"></span><button id="jbClose" class="link" title="Close (Esc)">&times;</button></div>
+        <div id="jbCur" class="jbCur"></div>
+        <div id="jbSearchRow" class="jbSearchRow"><input id="jbSearch" type="search" autocomplete="off" spellcheck="false" placeholder="Search unique jewels (name or any mod)"><div id="jbList" class="uList" hidden></div></div>
+        <div class="jbFoot"><button id="jbItems" class="link">Open in Items</button><button id="jbRemove" class="link">Remove socket from plan</button></div>
+        <div id="jbTip" class="jbTip" hidden></div>
+      </div>
       <div id="altBanner" hidden>
         <div id="altText"></div>
         <div class="buttons"><button id="altShow" class="primary">Show the alternative</button><button id="altKeep">Keep the import</button><button id="altAccept" class="primary">Use the alternative</button><button id="altBack">Back to the import</button></div>

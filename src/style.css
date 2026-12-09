@@ -240,3 +240,21 @@ input[type=search] { width: 100%; }
 .uItem.uWick img, .uItem.uWick .uNoArt { width: 36px; height: 36px; }
 .uItem b.w { color: #d8c9a3; }
 .uMods { color: #8888ff; font-size: 12.5px; }
+.jBox { position: absolute; z-index: 20; width: 300px; background: rgba(12,12,14,.97); border: 1px solid #6b5c3a; border-radius: 8px; padding: 8px 10px; box-shadow: 0 8px 28px rgba(0,0,0,.75); font-size: 13px; }
+.jBox[hidden] { display: none; }
+.jBox::before { content: ''; position: absolute; top: 14px; left: -7px; width: 12px; height: 12px; background: inherit; border-left: 1px solid #6b5c3a; border-bottom: 1px solid #6b5c3a; transform: rotate(45deg); }
+.jBox.onLeft::before { left: auto; right: -7px; transform: rotate(225deg); }
+.jbHead { display: flex; justify-content: space-between; align-items: center; font: 600 12px Georgia, serif; color: #c8a96a; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
+.jbHead .link { font-size: 18px; line-height: 1; padding: 0 2px; }
+.jbCur { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 6px; }
+.jbCur img { width: 32px; height: 32px; object-fit: contain; }
+.jbName { flex: 1; font: 600 13px Georgia, serif; color: var(--rc, #ccc); }
+.jbClu { flex: 1; color: var(--text); }
+.jbSearchRow { position: relative; }
+.jbSearchRow[hidden] { display: none; }
+#jbSearch { width: 100%; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid #6b3d1b; border-radius: 6px; padding: 6px 9px; font-size: 13px; }
+#jbSearch:focus { outline: none; border-color: #af6025; box-shadow: 0 0 0 1px #af6025; }
+.jbSearchRow .uList { top: 34px; max-height: 260px; }
+.jbFoot { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; }
+.jbTip { position: absolute; left: 0; top: calc(100% + 6px); width: 340px; pointer-events: none; z-index: 2; box-shadow: 0 6px 24px rgba(0,0,0,.7); }
+.jbTip[hidden] { display: none; }

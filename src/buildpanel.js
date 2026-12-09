@@ -24,7 +24,7 @@
     b.items = b.items || {}; b.socketItems = b.socketItems || {}; b.guardian = b.guardian || {}; b.groups = b.groups || []; b.config = b.config || { auras: true };
     return b;
   }
-  const change = fn => { api.pushHistory(); fn(); api.save(); update(); };
+  const change = fn => { api.pushHistory(); fn(); api.save(); update(); if (api.redraw) api.redraw(); };
 
   // ---------- calculation ----------
   let lastInput = null;
@@ -320,9 +320,10 @@
   const typeTags = {};
   for (const b of Object.values(G.bases)) for (const t of b.tg || []) (typeTags[b.t] = typeTags[b.t] || new Set()).add(t);
   const isTag = (type, tag) => !!(typeTags[type] && typeTags[type].has(tag));
-  function slotFits(slotKey, type) {
+  function baseOf(u) { if (u.base === undefined) u.base = uText(u).text.split('\n')[2] || ''; return u.base; }
+  function slotFits(slotKey, type, u) {
     let s = slotKey.startsWith('guardian:') ? slotKey.slice(9) : slotKey;
-    if (s.startsWith('socket:')) return type === 'Jewel';
+    if (s.startsWith('socket:')) return type === 'Jewel' && !/Cluster Jewel$/.test(baseOf(u));
     if (s === 'Weapon 1') return isTag(type, 'one_hand_weapon') || isTag(type, 'two_hand_weapon') || type === 'Fishing Rod';
     if (s === 'Weapon 2') return isTag(type, 'one_hand_weapon') || type === 'Shield' || type === 'Quiver';
     if (/^Ring/.test(s)) return type === 'Ring';
@@ -333,7 +334,7 @@
   }
   let uPicked = null;   // { u, variant } last unique picked for this slot
   function renderUniquePicker(reset) {
-    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type));
+    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type, u));
     $('uPick').hidden = !fits.length;
     $('uSearch').placeholder = /^(Head|Body|Arm|Leg)$/.test(itemSlot) ? `Search ${fits.length} Wickerman ${itemSlot.toLowerCase()} parts by mod, name or monster` : 'Search uniques for this slot (name, base or any mod)';
     if (reset) { $('uSearch').value = ''; $('uList').hidden = true; uPicked = null; }
@@ -356,7 +357,7 @@
     const q = $('uSearch').value.trim().toLowerCase();
     const box = $('uList');
     const words = q.split(/\s+/).filter(Boolean);
-    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type) && words.every(w => u.hay.includes(w)));
+    const fits = UNIQ.filter(u => slotFits(itemSlot, u.type, u) && words.every(w => u.hay.includes(w)));
     if (!q && document.activeElement !== $('uSearch')) { box.hidden = true; return; }
     box.hidden = false;
     if (!fits.length) { box.innerHTML = '<div class="muted small uEmpty">No uniques match</div>'; return; }
@@ -492,5 +493,14 @@
     update();
   }
 
-  window.BuildPanel = { init, update, last: () => last, calculate: () => calculate(), input: () => lastInput };
+  // For the tree's jewel box: unique jewels that fit a regular socket.
+  function jewelSearch(q) {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return UNIQ.filter(u => slotFits('socket:x', u.type, u) && words.every(w => u.hay.includes(w)))
+      .map(u => ({ name: u.name, base: baseOf(u), art: artUrl({ rarity: 'UNIQUE', name: u.name, base: baseOf(u) }), text: () => uText(u).text }));
+  }
+  function socketItem(id) { const b = build(); const t = b && b.socketItems[id]; const it = t && parse(t); return it ? { text: t, name: it.name || it.base, base: it.base, rarity: it.rarity, art: artUrl(it), html: itemHtml(it) } : null; }
+  function setSocketItem(id, text) { change(() => { const b = build(); if (text) b.socketItems[id] = text; else delete b.socketItems[id]; }); }
+  function openItemsAt(key) { openItems(key); }
+  window.BuildPanel = { jewelSearch, socketItem, setSocketItem, openItemsAt, init, update, last: () => last, calculate: () => calculate(), input: () => lastInput };
 })();
