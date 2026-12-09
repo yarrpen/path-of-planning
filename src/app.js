@@ -306,18 +306,28 @@
     const rm = text.match(/^Radius:\s*(Small|Medium|Large|Very Large|Massive)\s*$/mi);
     return rm ? RADIUS_STYLE[rm[1].toLowerCase()] : null;
   }
-  let radiusPreview = null;   // { i: node index, text }
+  let radiusPreview = null;   // { id: socket id, text }
+  // A jewel socket by id: a tree socket, or one on a cluster jewel.
+  //   -> { n (has x, y, name), i (tree index or undefined), hit ({e, n} for
+  //   cluster sockets), on (allocated) } or null
+  function socketRef(id) {
+    if (id === null || id === undefined) return null;
+    const i = idxOf(Number(id));
+    if (i !== undefined) return { n: T().data.nodes[i], i, on: allocated.has(i) };
+    for (const e of clusters.all) for (const n of e.nodes) if (n.type === 'jewel' && n.socketId !== undefined && String(n.socketId) === String(id)) return { n, hit: { e, n }, on: !!(e.live && e.alloc.has(n.index)) };
+    return null;
+  }
   function drawJewelRadii(px) {
     if (state.kind !== 'passive') return;
     const data = T().data, items = ((S().build || {}).socketItems) || {};
     const list = [];
     for (const [id, text] of Object.entries(items)) {
-      const i = idxOf(Number(id));
-      if (i === undefined || !allocated.has(i)) continue;
-      if (radiusPreview && radiusPreview.i === i) continue;
-      const r = jewelRadius(text); if (r) list.push([data.nodes[i], r, false]);
+      const sr = socketRef(id);
+      if (!sr || !sr.on) continue;
+      if (radiusPreview && String(radiusPreview.id) === String(id)) continue;
+      const r = jewelRadius(text); if (r) list.push([sr.n, r, false]);
     }
-    if (radiusPreview) { const r = jewelRadius(radiusPreview.text); if (r) list.push([data.nodes[radiusPreview.i], r, true]); }
+    if (radiusPreview) { const r = jewelRadius(radiusPreview.text), sr = socketRef(radiusPreview.id); if (r && sr) list.push([sr.n, r, true]); }
     for (const [n, [inner, outer, rgb], preview] of list) {
       ctx.beginPath();
       ctx.arc(n.x, n.y, outer, 0, Math.PI * 2);
@@ -346,20 +356,21 @@
     }
     return e.ok ? e.img : null;
   }
-  function drawJewelArt(px) {
+  // onClusters: draw the ones in cluster jewel sockets (after the clusters)
+  function drawJewelArt(px, onClusters) {
     if (state.kind !== 'passive' || !window.BuildPanel) return;
     const data = T().data, items = ((S().build || {}).socketItems) || {};
     for (const id of Object.keys(items)) {
-      const i = idxOf(Number(id));
-      if (i === undefined) continue;
-      const n = data.nodes[i];
-      const r = radiusOf(data, n);
+      const sr = socketRef(id);
+      if (!sr || !!sr.hit !== !!onClusters) continue;
+      const n = sr.n;
+      const r = sr.hit ? Math.max(clusterNodeRadius(n), 2.5 * px) : radiusOf(data, n);
       if (r * view.scale < 5) continue;   // too small to see
       const it = BuildPanel.socketItem(id);
       const img = it && it.art && artImage(it.art);
       if (!img) continue;
       const s = r * 1.25, w = img.naturalWidth || 1, h = img.naturalHeight || 1, k = s / Math.max(w, h);
-      ctx.globalAlpha = allocated.has(i) ? 1 : 0.55;
+      ctx.globalAlpha = sr.on ? 1 : 0.55;
       ctx.drawImage(img, n.x - w * k / 2, n.y - h * k / 2, w * k, h * k);
       ctx.globalAlpha = 1;
     }
@@ -504,6 +515,7 @@
     }
     // cluster jewel expansions
     drawClusters(px);
+    drawJewelArt(px, true);
     ctx.globalAlpha = 1;
     // nodes giving the stat clicked in Stat totals: taken ones get a glow and a
     // solid ring, the rest of the tree a dashed ring in the same colour
@@ -672,10 +684,12 @@
   }
   function toggleClusterNode(hit) {
     const { e, n } = hit;
-    pushHistory();
     const j = S().jewels[e.socketId];
     const t = j.targets || (j.targets = []);
     const at = t.indexOf(n.index);
+    // a socket that's already taken: open its box (it has Remove socket)
+    if (at >= 0 && n.type === 'jewel' && n.socketId !== undefined && !hit.remove && window.BuildPanel) { openJewelBox(n.socketId); return; }
+    pushHistory();
     if (at >= 0) {
       t.splice(at, 1);
       if (n.socketId !== undefined) dropJewel(n.socketId);
@@ -697,9 +711,12 @@
       const names = e.jewel.notableNames && e.jewel.notableNames.length ? e.jewel.notableNames : null;
       html += `<div class="trem">${names ? 'One of: ' + esc(names.join(', ')) : 'Pick its notables in the jewel dialog (click the socket)'}</div>`;
     }
-    if (n.type === 'jewel') html += `<div class="trem">${esc(jewelSummary((S().jewels || {})[n.socketId]))}</div>`;
+    if (n.type === 'jewel') {
+      const cj = (S().jewels || {})[n.socketId], it = (!cj || cj.kind === 'regular') && window.BuildPanel && BuildPanel.socketItem(n.socketId);
+      html += `<div class="trem">${esc(it ? it.name : jewelSummary(cj))}</div>`;
+    }
     const isT = (e.jewel.targets || []).includes(n.index);
-    html += `<div class="tstate">${isT ? 'Target (click to remove)' : e.live && e.alloc.has(n.index) ? 'On path (click to target)' : 'Click to target'}</div>`;
+    html += `<div class="tstate">${isT ? (n.type === 'jewel' && window.BuildPanel ? 'Target (click for its jewel)' : 'Target (click to remove)') : e.live && e.alloc.has(n.index) ? 'On path (click to target)' : 'Click to target'}</div>`;
     tip.innerHTML = html;
     tip.hidden = false;
     const rr = canvas.getBoundingClientRect();
@@ -844,7 +861,7 @@
     const sock = data.cluster.sockets[socketId];
     if (sock.parent === undefined && !st.targets.includes(socketId)) st.targets.push(socketId);
     save(); closeJewelDialog(); recompute();
-    if (kind === 'regular' && sock.parent === undefined) openJewelBox(idxOf(socketId));
+    if (kind === 'regular') openJewelBox(socketId);
   };
   function ring(x, y, r, color, w) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -1579,14 +1596,14 @@
   // sized, follows pan and zoom) with the socket's jewel and a unique search.
   // Clicking a socket that's already in the plan opens the box instead of
   // removing it; the box has "Remove socket" for that.
-  let jewelBox = null;   // node index
+  let jewelBox = null;   // socket id
   function clickNode(i) {
     const n = T().data.nodes[i], st = S();
     if (state.kind === 'passive' && n.type === 'jewel' && window.BuildPanel) {
       const held = st.targets.includes(n.id) || (st.fixed || []).includes(n.id);
-      if (held) { openJewelBox(i); return; }
+      if (held) { openJewelBox(n.id); return; }
       toggleTarget(i);
-      if ($('jwDialog').hidden) openJewelBox(i);
+      if ($('jwDialog').hidden) openJewelBox(n.id);
       return;
     }
     closeJewelBox();
@@ -1595,7 +1612,7 @@
   function closeJewelBox() { if (jewelBox === null) return; jewelBox = null; if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; $('jewelBox').hidden = true; }
   function placeJewelBox() {
     if (jewelBox === null) return;
-    const box = $('jewelBox'), n = T().data.nodes[jewelBox];
+    const box = $('jewelBox'), sr = socketRef(jewelBox), n = sr && sr.n;
     if (!n || state.kind !== 'passive') { closeJewelBox(); return; }
     const [x, y] = toScreen(n.x, n.y);
     const r = canvas.getBoundingClientRect();
@@ -1608,10 +1625,11 @@
     box.style.left = left + 'px'; box.style.top = top + 'px';
     box.classList.toggle('onLeft', left < x);
   }
-  function openJewelBox(i) {
-    if (i === undefined || i < 0) return;
-    jewelBox = i;
-    const n = T().data.nodes[i];
+  function openJewelBox(id) {
+    const sr = socketRef(id);
+    if (!sr) return;
+    jewelBox = id;
+    const n = sr.n;
     const box = $('jewelBox');
     $('jbTitle').textContent = n.name || 'Jewel socket';
     renderJewelBox();
@@ -1619,12 +1637,16 @@
     $('jbSearch').value = '';
     $('jbList').hidden = true;
     placeJewelBox();
-    setTimeout(() => { if (jewelBox === i) $('jbSearch').focus(); }, 0);
+    setTimeout(() => { if (jewelBox === id) $('jbSearch').focus(); }, 0);
   }
   function renderJewelBox() {
     if (jewelBox === null) return;
-    const n = T().data.nodes[jewelBox];
+    const sr = socketRef(jewelBox);
+    if (!sr) { closeJewelBox(); return; }
+    const n = { id: jewelBox, name: sr.n.name };
     const cj = (S().jewels || {})[n.id];
+    // the timeless finder works on tree sockets only
+    $('jbTimeless').hidden = !!sr.hit;
     const cluster = cj && cj.kind !== 'regular';
     const cur = $('jbCur');
     $('jbSearchRow').hidden = !!cluster;
@@ -1655,12 +1677,12 @@
       : '<div class="muted small uEmpty">No unique jewels match</div>';
     box.querySelectorAll('.uItem').forEach(el => {
       el.onmousedown = e => e.preventDefault();
-      el.onmouseenter = () => { radiusPreview = { i: jewelBox, text: shown[Number(el.dataset.k)].text(), list: true }; dirty = true; };
+      el.onmouseenter = () => { radiusPreview = { id: jewelBox, text: shown[Number(el.dataset.k)].text(), list: true }; dirty = true; };
       el.onmouseleave = () => { if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; };
       el.onclick = () => {
         radiusPreview = null;
         const u = shown[Number(el.dataset.k)];
-        BuildPanel.setSocketItem(T().data.nodes[jewelBox].id, u.text());
+        BuildPanel.setSocketItem(jewelBox, u.text());
         $('jbSearch').value = ''; box.hidden = true;
         renderJewelBox();
         toast(`${u.name} socketed (Ctrl+Z to undo)`);
@@ -1676,8 +1698,8 @@
     e.stopPropagation();   // typing here mustn't trigger tree hotkeys
   };
   $('jbClose').onclick = closeJewelBox;
-  $('jbItems').onclick = () => { const id = T().data.nodes[jewelBox].id; closeJewelBox(); BuildPanel.openItemsAt('socket:' + id); };
-  $('jbRemove').onclick = () => { const i = jewelBox; closeJewelBox(); toggleTarget(i); };
+  $('jbItems').onclick = () => { const id = jewelBox; closeJewelBox(); BuildPanel.openItemsAt('socket:' + id); };
+  $('jbRemove').onclick = () => { const sr = socketRef(jewelBox); closeJewelBox(); if (!sr) return; if (sr.hit) toggleClusterNode(Object.assign({ remove: true }, sr.hit)); else toggleTarget(sr.i); };
   window.addEventListener('keydown', e => { if (e.key === 'Escape') closeJewelBox(); });
   canvas.addEventListener('mousedown', () => { if (document.activeElement === $('jbSearch')) $('jbSearch').blur(); });
 
@@ -1735,7 +1757,7 @@
     $('tjTypes').querySelectorAll('input').forEach(b => b.onchange = () => { if (b.checked) tj.types.add(+b.value); else tj.types.delete(+b.value); tjRenderWishes(); });
     tjRenderScope(); tjRenderWishes();
     $('tjResults').innerHTML = ''; $('tjStatus').textContent = '';
-    radiusPreview = { i, text: 'Radius: Large' }; dirty = true;
+    radiusPreview = { id: T().data.nodes[i].id, text: 'Radius: Large' }; dirty = true;
   }
   function tjRenderScope() {
     if (tj.sock === null) return;
@@ -1856,7 +1878,7 @@
   $('tjWish').onfocus = tjSuggest;
   $('tjWish').onblur = () => setTimeout(() => { $('tjWishList').hidden = true; }, 150);
   $('tjWish').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { const f = $('tjWishList').querySelector('.uItem'); if (f) f.click(); } if (e.key === 'Escape') $('tjWishList').hidden = true; };
-  $('jbTimeless').onclick = () => { const i = jewelBox; closeJewelBox(); openTimelessFinder(i); };
+  $('jbTimeless').onclick = () => { const sr = socketRef(jewelBox); closeJewelBox(); if (sr && sr.i !== undefined) openTimelessFinder(sr.i); };
   function drawTimelessPreview(px) {
     if (!tj.preview) return;
     const data = T().data;
@@ -2583,7 +2605,7 @@
   window.addEventListener('resize', resize);
 
   // test hook
-  window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+  window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, worldToScreen: (x, y) => toScreen(x, y), toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
 
   // Items and calculations panel (src/buildpanel.js)
   if (window.BuildPanel) BuildPanel.init({

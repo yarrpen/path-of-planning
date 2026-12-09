@@ -48,7 +48,8 @@ Rebuild it with `npm run build:html`.
     opens beside it (screen sized, follows pan and zoom, flips side near the
     edge) showing its jewel and a search over unique jewels; picking one
     sockets it. Clicking a socket that's already in the plan opens the box;
-    "Remove socket from plan" takes it out. Jewels with a radius draw their
+    "Remove socket from plan" takes it out. Sockets on cluster jewels work the
+    same once they hold a regular jewel (no timeless finder there). Jewels with a radius draw their
     ring on the tree like Path of Building (Thread of Hope draws its ring),
     and a socketed jewel shows its in-game picture inside the socket;
     hovering a jewel in the list previews its radius as a dashed ring.
