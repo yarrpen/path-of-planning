@@ -42,6 +42,9 @@
       </div>
     </main>
     <aside id="panel">
+      <div class="gameSwitch" title="Path of Exile or Path of Exile 2">
+        <button id="gamePoe1" class="gameBtn active">PoE 1</button><button id="gamePoe2" class="gameBtn">PoE 2</button>
+      </div>
       <div class="tabs">
         <button id="tabPassive" class="tab active">Passive tree</button>
         <button id="tabAtlas" class="tab">Atlas tree</button>
@@ -61,6 +64,15 @@
         <div class="pointsLine"><span id="pointsUsed">0</span><span class="muted"> / <span id="pointsTotal">0</span> points</span></div>
         <div class="bar"><div id="pointsBar"></div></div>
         <div id="ascPoints" class="small ascPoints" hidden></div>
+        <div id="wsetRow" class="small wsetRow" hidden>
+          <div id="wsetPoints"></div>
+          <div class="wsetModes" title="Weapon set passives: targets you add in set I or II are only active with that weapon set, and the path that only leads to them is paid from that set's points. Click a target again in another mode to move it.">Clicks add to:
+            <button id="wsetMode0" class="link">Both sets</button> <button id="wsetMode1" class="link wset1">Set I</button> <button id="wsetMode2" class="link wset2">Set II</button></div>
+        </div>
+        <div id="attrRow" class="small attrRow" hidden>
+          <label title="Attribute passives give +5 to the attribute you pick. Hover one on the tree and press S, D or I to pick for just that node.">Attribute passives <select id="attrDefault"><option value="str">Strength</option><option value="dex">Dexterity</option><option value="int">Intelligence</option></select></label>
+          <span id="attrCount" class="muted"></span>
+        </div>
         <div id="solverStatus" class="muted small"></div>
       </section>
 
@@ -222,6 +234,8 @@
   </div>
   <script src="data/passive.js"></script>
   <script src="data/atlas.js"></script>
+  <script src="data/poe2.js"></script>
+  <script src="games.js"></script>
   <script src="graph.js"></script>
   <script src="solver.js"></script>
   <script src="treelink.js"></script>

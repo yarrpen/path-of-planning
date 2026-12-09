@@ -1,8 +1,8 @@
 # Path of Planning (3.30 Covens)
 
 A Windows desktop planner for the Path of Exile 1 passive skill tree and atlas
-passive tree. Click the nodes you want and the app finds the path that reaches
-all of them for the fewest points.
+passive tree, and the Path of Exile 2 passive tree. Click the nodes you want
+and the app finds the path that reaches all of them for the fewest points.
 
 ## Running it
 
@@ -322,12 +322,41 @@ Ascendancy trees aren't part of this search: each is a tree of its own, so
 the planner takes the path from the ascendancy's start to every node you
 pick.
 
+## Path of Exile 2
+
+The **PoE 1 / PoE 2** switch at the top of the panel changes game; each game
+keeps its own builds and reopens the tree you had open. PoE2 has the passive
+tree only for now:
+
+- Class and ascendancy pickers. Classes that share a start (Witch and
+  Sorceress...) share it on the tree; classes the data lists without
+  ascendancies aren't offered yet.
+- **Weapon sets**: choose what clicks add to (both sets, set I or set II).
+  The path that only leads to one set's targets is paid from that set's
+  points (24 each); click a target in another mode to move it.
+- **Attribute passives**: pick Strength, Dexterity or Intelligence for all of
+  them, or hover one and press S, D or I.
+- Passives that change per class, the Oracle's hidden passives (only with
+  the Oracle, and they need its unlocking node) and ascendancy nodes that
+  grant passive points are all counted.
+- Copy build code copies this planner's own code. Path of Building 2 codes,
+  items, gems and calcs wait for PoE2 1.0's data.
+- No PoE2 atlas tree: GGG hasn't published a PoE2 atlas export.
+
 ## Tree data
 
 Data comes from Grinding Gear Games' official exports:
 
 - Passive tree: `grindinggear/skilltree-export`, tag 3.30.0 (labelled "3.30.0 preview", 2026-11-12)
 - Atlas tree: `grindinggear/atlastree-export`, commit "3.30.0c" (2026-11-19)
+- PoE2 passive tree: `grindinggear/poe2-skilltree-export`, commit "0.5.5"
+  (2026-09-05), with its sprite sheets (`src/assets/poe2-*.webp`). For a new
+  PoE2 patch: `git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x`
+  then `npm run data:poe2 -- /tmp/poe2x <version>`.
+
+What differs between the games and trees is declared in `src/games.js`
+(features per tree); the renderer, solver, search, stat totals and overlay
+are shared.
 
 Items and calculations use Path of Building Community's data (MIT licence;
 game data (c) Grinding Gear Games): item bases, gems and their per-level

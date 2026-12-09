@@ -2,19 +2,20 @@
   "name": "path-of-planning",
   "productName": "Path of Planning",
   "version": "1.0.0",
-  "description": "Plan Path of Exile 3.30 passive and atlas trees with automatic minimum-point pathing",
+  "description": "Plan Path of Exile 3.30 and Path of Exile 2 passive trees, and the PoE1 atlas tree, with automatic minimum-point pathing",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "data": "node scripts/build-data.js",
     "gamedata": "node scripts/extract-game-data.js",
-    "test": "node test/solver.test.js && node test/treelink.test.js && node test/clusters.test.js && node test/steps.test.js && node test/calc.test.js",
+    "test": "node test/solver.test.js && node test/treelink.test.js && node test/clusters.test.js && node test/steps.test.js && node test/calc.test.js && node test/poe2.test.js",
     "package:win": "electron-packager . \"Path of Planning\" --platform=win32 --arch=x64 --out=dist --overwrite --ignore=^/raw --ignore=^/dist --ignore=^/test --ignore=^/scripts --asar.unpack=**/*.node",
     "build:html": "node scripts/build-html.js",
     "itemart": "node scripts/extract-item-art.js",
     "uniques": "node scripts/extract-uniques.js",
-    "timeless": "node scripts/fetch-timeless.js"
+    "timeless": "node scripts/fetch-timeless.js",
+    "data:poe2": "node scripts/build-data-poe2.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",

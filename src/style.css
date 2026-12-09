@@ -29,6 +29,14 @@ h3 { margin: 0; font-size: 13px; font-weight: 600; text-transform: uppercase; le
 .tab { flex: 1; padding: 8px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line);
   border-radius: 6px; cursor: pointer; font-weight: 600; }
 .tab.active { color: var(--bg); background: var(--gold); border-color: var(--gold); }
+.tab.pending { opacity: .45; cursor: help; }
+.gameSwitch { display: flex; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.gameBtn { flex: 1; padding: 4px 8px; background: transparent; color: var(--muted); border: 0; cursor: pointer; font-weight: 600; font-size: 12px; }
+.gameBtn.active { background: var(--panel2); color: var(--gold); }
+.wsetRow, .attrRow { margin-top: 4px; }
+.wsetRow .over { text-decoration: underline wavy #e5534b; }
+.wsetModes .link.active { color: var(--gold); font-weight: 700; text-decoration: underline; }
+.wsetModes .wset1 { color: #e0735c; } .wsetModes .wset2 { color: #5cc98a; }
 #version { margin-top: 6px; }
 #classRow { display: flex; flex-direction: column; gap: 6px; }
 .classLine { display: flex; align-items: center; gap: 10px; }
