@@ -451,7 +451,7 @@
     }
     function decorate(i, n, r) {
       if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
-      if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), '#ff2d2d', Math.max(16, 3 * px)); }
+      if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), searchClose.has(i) ? '#ffb02d' : '#ff2d2d', Math.max(16, 3 * px)); }
       if (i === hover) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
       if (avoid.has(i)) {
         ctx.strokeStyle = '#e5534b'; ctx.lineWidth = Math.max(14, 2.5 * px);
@@ -1769,16 +1769,45 @@
   }
 
   // ---------- search ----------
+  // Search: exact text first; then "close" matches where the query's words
+  // appear in order within one line, with other words allowed in between and
+  // word starts / plurals accepted ("all resistances" finds "+10% to all
+  // Elemental Resistances", "res" finds "Resistance").
+  const tokens = t => t.match(/[a-z0-9]+%?/g) || [];
+  const wordMatch = (tok, q) => tok.startsWith(q) || (q.length >= 4 && tok.length >= 4 && q.startsWith(tok)) || (/^\d/.test(q) && tok.replace('%', '') === q.replace('%', ''));
+  function fuzzyLine(lineToks, qToks) {
+    let at = 0;
+    for (const q of qToks) {
+      while (at < lineToks.length && !wordMatch(lineToks[at], q)) at++;
+      if (at >= lineToks.length) return false;
+      at++;
+    }
+    return true;
+  }
+  let searchClose = new Set();
   function runSearch() {
     const q = $('search').value.trim().toLowerCase();
     searchMatches = [];
+    searchClose = new Set();
     searchCursor = -1;
+    let exact = 0;
     if (q.length >= 2) {
-      const txt = T().searchText;
-      const nodes = T().data.nodes;
-      for (let i = 0; i < txt.length; i++) if (txt[i].includes(q) && ascShown(nodes[i])) searchMatches.push(i);
+      const t = T();
+      const txt = t.searchText;
+      const nodes = t.data.nodes;
+      const qToks = tokens(q);
+      if (!t.searchToks) t.searchToks = txt.map(x => x.split('\n').map(tokens));
+      const close = [];
+      for (let i = 0; i < txt.length; i++) {
+        if (!ascShown(nodes[i])) continue;
+        if (txt[i].includes(q)) searchMatches.push(i);
+        else if (qToks.length && t.searchToks[i].some(l => fuzzyLine(l, qToks))) close.push(i);
+      }
+      exact = searchMatches.length;
+      for (const i of close) { searchMatches.push(i); searchClose.add(i); }
     }
-    $('searchInfo').textContent = q.length >= 2 ? `${searchMatches.length} match${searchMatches.length === 1 ? '' : 'es'}` : '';
+    const nClose = searchClose.size;
+    $('searchInfo').textContent = q.length >= 2 ? `${exact} match${exact === 1 ? '' : 'es'}${nClose ? ` + ${nClose} close (amber)` : ''}` : '';
     dirty = true;
   }
 

@@ -124,7 +124,11 @@ Rebuild it with `npm run build:html`.
   a dropdown there to pick their effect, which then counts in the totals.
 - The panel shows points used out of the total available (123 passive, 150 atlas)
   and adds up the stats of everything allocated.
-- **Search** results get red circles.
+- **Search** results get red circles. Close matches get amber circles: the
+  words you typed appear in that order in one line, with other words in
+  between allowed and word starts or plurals accepted, so "all resistances"
+  also finds "all Elemental Resistances" and "crit multi" finds "Critical
+  Strike Multiplier".
 - Nodes are drawn with the in-game icons and frames (GGG's official sprite
   sheets from the tree exports).
 - **Highlight groups** (atlas) lights up the mechanics you tick and dims the
