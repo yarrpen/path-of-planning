@@ -11,11 +11,15 @@
   const api = window.overlayApi;
 
   const index = {};
-  for (const kind of ['passive', 'atlas']) {
+  for (const kind of Object.keys(DATA)) {
     const m = new Map();
     DATA[kind].nodes.forEach((n, i) => m.set(n.id, i));
     const edgeKeys = new Set(DATA[kind].edges.map(([a, b]) => a * 100000 + b));
     index[kind] = { byId: m, edgeKeys };
+    if (DATA[kind].edgeArcs) {
+      DATA[kind]._arcs = new Map();
+      DATA[kind].edges.forEach(([a, b], k) => { const c = DATA[kind].edgeArcs[k]; if (c) DATA[kind]._arcs.set(Math.min(a, b) * 100000 + Math.max(a, b), c); });
+    }
   }
 
   let d = null;           // latest update from the main process
@@ -49,7 +53,15 @@
   function edgePath(data, a, b) {
     const A = data.nodes[a], B = data.nodes[b];
     ctx.moveTo(A.x, A.y);
-    if (A.g === B.g && A.o === B.o && A.o > 0) {
+    // PoE2 data lists each curved edge's arc centre
+    const c = data._arcs && data._arcs.get(Math.min(a, b) * 100000 + Math.max(a, b));
+    if (c) {
+      const r = Math.hypot(A.x - c[0], A.y - c[1]), a1 = Math.atan2(A.y - c[1], A.x - c[0]);
+      let dlt = Math.atan2(B.y - c[1], B.x - c[0]) - a1;
+      while (dlt > Math.PI) dlt -= 2 * Math.PI;
+      while (dlt < -Math.PI) dlt += 2 * Math.PI;
+      ctx.arc(c[0], c[1], r, a1, a1 + dlt, dlt < 0);
+    } else if (A.g === B.g && A.o === B.o && A.o > 0) {
       const g = data.groups[A.g];
       const r = data.radii[A.o];
       const a1 = Math.atan2(A.y - g.y, A.x - g.x);
@@ -228,7 +240,7 @@
     }
     document.body.classList.toggle('align', !!d.alignMode);
     document.getElementById('help').hidden = !d.alignMode || !!calib;
-    document.getElementById('helpTree').textContent = d.kind === 'atlas' ? 'atlas tree' : 'passive tree';
+    document.getElementById('helpTree').textContent = d.kind === 'atlas' ? 'atlas tree' : d.kind === 'poe2' ? 'PoE2 passive tree' : 'passive tree';
     for (const k of ['snap', 'align']) for (const el of document.querySelectorAll('.hk-' + k)) {
       const v = (d.hotkeys || {})[k];
       el.textContent = v ? v.replace('CommandOrControl', 'Ctrl') : '(unbound)';

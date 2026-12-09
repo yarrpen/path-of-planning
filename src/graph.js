@@ -28,7 +28,8 @@
   }
   function startIndexFor(data, classIndex) {
     if (data.kind === 'atlas') return data.startIndex;
-    return data.nodes.findIndex(nd => nd.type === 'start' && nd.cls === classIndex);
+    // (PoE2 starts are shared by two classes: cls is a list there)
+    return data.nodes.findIndex(nd => nd.type === 'start' && (Array.isArray(nd.cls) ? nd.cls.includes(classIndex) : nd.cls === classIndex));
   }
   const api = { buildGraph, startIndexFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

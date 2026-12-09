@@ -1,0 +1,50 @@
+/* Path of Planning: the games and trees the planner knows.
+   The core (renderer, solver, search, stat totals, overlay, build files) is
+   shared. What differs per game and per tree is declared here, and the app
+   asks for a feature (Games.has(kind, 'clusters')) instead of testing which
+   tree it is on. A new game or tree is a data file plus an entry below. */
+(function (global) {
+  'use strict';
+  const GAMES = {
+    poe1: { name: 'Path of Exile', short: 'PoE 1', trees: ['passive', 'atlas'] },
+    poe2: {
+      name: 'Path of Exile 2', short: 'PoE 2', trees: ['poe2'],
+      // trees the game has that the planner can't offer yet, and why
+      pending: { atlas: 'Atlas tree: GGG has not published a PoE2 atlas tree export yet' },
+    },
+  };
+  // Features per tree:
+  //   classes     class start, class and ascendancy pickers, ascendancy bubbles
+  //   bloodlines  PoE1 Bloodline ascendancies (shared ascendancy points)
+  //   clusters    PoE1 cluster jewels
+  //   jewelBox    unique / timeless jewels in sockets, radius effects
+  //   calcs       items, skills and the character calcs (PoE1 data)
+  //   mechanics   atlas league-mechanic highlight groups
+  //   weaponSets  PoE2 weapon set passives (two extra point pools)
+  //   attributes  PoE2 attribute nodes (pick Strength, Dexterity or Intelligence)
+  //   overrides   PoE2 passives that change per class
+  //   pobCode     the build copies as a Path of Building code (else a tree link)
+  const TREES = {
+    passive: {
+      game: 'poe1', label: 'Passive tree', defaultClass: 3,
+      classes: true, bloodlines: true, clusters: true, jewelBox: true, calcs: true, pobCode: true,
+      versionText: v => `Official passive tree data ${v} (Covens)`,
+    },
+    atlas: {
+      game: 'poe1', label: 'Atlas tree', defaultClass: 0, mechanics: true,
+      versionText: v => `Official atlas tree data ${v} (Covens)`,
+    },
+    poe2: {
+      game: 'poe2', label: 'Passive tree', defaultClass: 1,
+      classes: true, weaponSets: true, attributes: true, overrides: true,
+      versionText: v => `Official Path of Exile 2 passive tree data ${v}`,
+    },
+  };
+  const api = {
+    GAMES, TREES,
+    gameOf: kind => (TREES[kind] || TREES.passive).game,
+    has: (kind, feature) => !!(TREES[kind] && TREES[kind][feature]),
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else global.Games = api;
+})(typeof window !== 'undefined' ? window : globalThis);
