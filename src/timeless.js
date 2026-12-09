@@ -20,7 +20,7 @@
     let off = gv.size * seedSize;
     for (const [, [index, size]] of order) { offs[index] = off; off += size; }
     const conv = v => gv.l2g[v] !== undefined ? gv.l2g[v] : v;
-    return (seed, nodeId) => {
+    const read = (seed, nodeId) => {
       const v = gv.idx[nodeId];
       if (!v || seed < gv.seedMin || seed > gv.seedMax) return null;
       const [index] = v, so = seed - gv.seedMin;
@@ -32,6 +32,17 @@
       else if (len === 6 || len === 8) for (let i = 0; i < len / 2; i++) r[i] = conv(r[i]);
       return r;
     };
+    // every seed's bytes for one node at once (for the finder): the seed
+    // lengths and the node's whole data block
+    read.scan = nodeId => {
+      const v = gv.idx[nodeId];
+      if (!v) return null;
+      const [index] = v;
+      const lens = sizes.slice(index * seedSize, index * seedSize + seedSize);
+      let total = 0; for (const l of lens) total += l;
+      return { lens, data: raw.slice(offs[index], offs[index] + total) };
+    };
+    return read;
   }
 
   // PoB's replaceHelperFunc: put the rolled value into the stat text
@@ -100,7 +111,165 @@
     return out;
   }
 
-  const api = { urls, reader, nodeLines, lookup };
+
+  // ---------------- timeless jewel finder ----------------
+  // The other timeless jewels: one byte per notable per seed (PoB's
+  // LethalPride.zip etc., MIT), downloaded from PoB's repository on demand.
+  const DIR = 'https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/master/src/Data/TimelessJewelData/';
+  const FILES = { 2: 'LethalPride', 3: 'BrutalRestraint', 4: 'MilitantFaith', 5: 'ElegantHubris', 6: 'HeroicTragedy' };
+  const KIND = { 1: 'vaal', 2: 'karui', 3: 'maraketh', 4: 'templar', 5: 'eternal', 6: 'kalguur' };
+  const ATTRS = ['Dexterity', 'Intelligence', 'Strength'];
+  const smallCache = {};
+  function loadSmall(type) {
+    if (!smallCache[type]) smallCache[type] = (async () => {
+      const r = await fetch(DIR + FILES[type] + '.zip');
+      if (!r.ok) throw new Error('download failed: ' + r.status);
+      return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+    })().catch(e => { delete smallCache[type]; throw e; });
+    return smallCache[type];
+  }
+  // GV: every seed for the given nodes ({ id: { lens, data } })
+  async function gvScan(gv, ids) {
+    if (global.overlayApi && global.overlayApi.gvScan) {
+      const r = await global.overlayApi.gvScan(ids);
+      if (!r || !r.ok) throw new Error((r && r.error) || 'lookup failed');
+      return r.result;
+    }
+    const read = await loadInPage(gv);
+    const out = {};
+    for (const id of ids) out[id] = read.scan(id);
+    return out;
+  }
+  const keyOf = l => l.replace(/-?\d+(?:\.\d+)?/g, '#');
+  const valOf = l => { const m = l.match(/-?\d+(?:\.\d+)?/); return m ? Math.abs(Number(m[0])) : 1; };
+
+  // What one jewel does to one node: { name, sd } or null (unchanged).
+  //   T: GAME_DATA.timeless; node: { id, type, name, sd }; src: the table
+  //   (Uint8Array for small types, gv scan entry for GV)
+  function effect(T, type, seedOffset, node, src, gvPrefix) {
+    const gv = T.gv, A = gv.additionsCount, kind = KIND[type];
+    if (node.type === 'keystone') return null;   // handled per conqueror
+    if (type === 1) {
+      const e = src; if (!e) return null;
+      const start = gvPrefix[seedOffset], len = e.lens[seedOffset];
+      const b = Array.from(e.data.subarray(start, start + len));
+      const conv = v => gv.l2g[v] !== undefined ? gv.l2g[v] : v;
+      if (len === 2 || len === 3) b[0] = conv(b[0]); else if (len === 6 || len === 8) for (let i = 0; i < len / 2; i++) b[i] = conv(b[i]);
+      return nodeLines(gv, b, node.type === 'notable');
+    }
+    if (node.type === 'notable') {
+      const v = gv.idx[node.id];
+      if (!v || v[0] >= gv.sizeNotable) return null;
+      const T2 = T.types[type], ss = T2.seedMax - T2.seedMin + 1;
+      let x = src[v[0] * ss + seedOffset];
+      const l2g = T.l2g[type] || {};
+      if (l2g[x] !== undefined) x = l2g[x];
+      if (x >= A) { const ln = gv.nodes[x - A]; return ln ? { name: ln.dn, sd: ln.sd } : null; }
+      const ad = gv.adds[x];
+      return ad ? { name: node.name, sd: node.sd.concat(ad.sd) } : null;
+    }
+    // small passives: fixed per jewel type
+    const attr = ATTRS.includes(node.name);
+    if (kind === 'karui') return { name: node.name, sd: node.sd.concat(`+${attr ? 2 : 4} to Strength`) };
+    if (kind === 'maraketh') return { name: node.name, sd: node.sd.concat(`+${attr ? 2 : 4} to Dexterity`) };
+    if (kind === 'kalguur') return { name: node.name, sd: node.sd.concat(`${attr ? 1 : 2}% increased Ward`) };
+    if (kind === 'templar') { if (attr) { const d = gv.nodes.find(n => n && n.id === 'templar_devotion_node'); return d ? { name: d.dn, sd: d.sd } : null; } return { name: node.name, sd: node.sd.concat('+5 to Devotion') }; }
+    if (kind === 'eternal') return { name: node.name, sd: [] };
+    return null;
+  }
+  // Every line a jewel type can put on passives (for the wish list search).
+  function possibleLines(T, types) {
+    const keys = new Map();   // key -> { key, sample, kinds:Set }
+    const add = (l, type) => { l = l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '$2'); const k = keyOf(l); if (!keys.has(k)) keys.set(k, { key: k, sample: l, types: new Set() }); keys.get(k).types.add(type); };
+    for (const type of types) {
+      const kind = KIND[type];
+      for (const n of T.gv.nodes) if (n && n.id && n.id.startsWith(kind + '_')) for (const l of n.sd) add(l, type);
+      if (type === 1 || type === 2 || type === 3) {
+        // additions: GV's vaal ones, Lethal Pride / Brutal Restraint's own
+        for (const a of T.gv.adds) if (a) for (const l of a.sd) add(l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '$2'), type);
+      }
+      if (kind === 'karui') add('+4 to Strength', type);
+      if (kind === 'maraketh') add('+4 to Dexterity', type);
+      if (kind === 'kalguur') add('2% increased Ward', type);
+      if (kind === 'templar') add('+5 to Devotion', type);
+    }
+    return [...keys.values()];
+  }
+
+  // The search. opts: { types, nodes:[{ id, type, name, sd, cost }], conquerors:{type:[{ name, keystone:{name,sd} }]},
+  //   wishes:[{ key, weight, must }], onProgress(f), keep }
+  async function find(T, opts) {
+    const results = [];
+    const scale = opts.wishes.map(w => { const m = w.key.match(/#/); return m ? 10 : 1; });
+    const wishIx = new Map(opts.wishes.map((w, i) => [w.key, i]));
+    const lineCache = new Map();   // line -> [wishIndex, value] | null
+    const hit = l => { let r = lineCache.get(l); if (r === undefined) { const i = wishIx.get(keyOf(l)); r = i === undefined ? null : [i, valOf(l)]; lineCache.set(l, r); } return r; };
+    const nodes = opts.nodes.filter(n => n.type !== 'keystone'), keystones = opts.nodes.filter(n => n.type === 'keystone');
+    const total = opts.types.reduce((a, t) => a + (T.types[t].seedMax - T.types[t].seedMin + 1), 0);
+    let done = 0;
+    for (const type of opts.types) {
+      const T2 = T.types[type], ss = T2.seedMax - T2.seedMin + 1;
+      let src = null, gvData = null, gvPre = {};
+      if (type === 1) {
+        gvData = opts.gvScan ? opts.gvScan(nodes.map(n => n.id)) : await gvScan(T.gv, nodes.map(n => n.id));
+        for (const n of nodes) { const e = gvData[n.id]; if (!e) continue; const p = new Uint32Array(ss); let o = 0; for (let s = 0; s < ss; s++) { p[s] = o; o += e.lens[s]; } gvPre[n.id] = p; }
+      } else src = (opts.tables && opts.tables[type]) || await loadSmall(type);
+      // small passives don't depend on the seed (except GV): work them out once
+      const fixed = new Float64Array(opts.wishes.length);
+      if (type !== 1) for (const n of nodes) if (n.type !== 'notable') { const e = effect(T, type, 0, n, src); if (e) for (const l of e.sd) { const h = hit(l); if (h) fixed[h[0]] += h[1]; } }
+      const effCache = new Map();
+      const conqs = (opts.conquerors[type] || []);
+      for (let so = 0; so < ss; so++) {
+        const tot = Float64Array.from(fixed);
+        for (const n of nodes) {
+          if (type !== 1 && n.type !== 'notable') continue;
+          let e;
+          if (type === 1) e = effect(T, type, so, n, gvData[n.id], gvPre[n.id]);
+          else { const v = T.gv.idx[n.id]; const code = v ? src[v[0] * ss + so] : -1; const ck = n.id + ':' + code; e = effCache.get(ck); if (e === undefined) { e = effect(T, type, so, n, src); effCache.set(ck, e); } }
+          if (e) for (const l of e.sd) { const h = hit(l); if (h) tot[h[0]] += h[1]; }
+        }
+        // the conqueror only changes keystones: pick the best one
+        let best = null; const seen = new Set();
+        for (const c of (conqs.length ? conqs : [null])) {
+          const t2 = Float64Array.from(tot);
+          if (c && c.keystone) for (const k of keystones) for (const l of c.keystone.sd) { const h = hit(l); if (h) t2[h[0]] += h[1]; }
+          if (c && c.keystone && keystones.length) { const h = wishIx.get('name:' + c.keystone.name); if (h !== undefined) t2[h] += keystones.length; }
+          // rough score while scanning: each wish scaled by its typical size
+          let score = 0, ok = true;
+          opts.wishes.forEach((w, i) => { score += t2[i] * w.weight / (scale[i] || 1); if (w.must && !(t2[i] > 0)) ok = false; });
+          seen.add(score + ':' + ok);
+          if (!best || (ok && !best.ok) || (ok === best.ok && score > best.score)) best = { ok, score, totals: Array.from(t2), conqueror: c && c.name };
+        }
+        if (best && seen.size === 1) best.conqueror = null;   // the conqueror doesn't matter here
+        if (best && best.score > 0) results.push({ type, seed: T2.seedMin + so, ...best });
+        done++;
+        if (done % 400 === 0) { if (opts.onProgress) opts.onProgress(done / total); await new Promise(r => setTimeout(r, 0)); if (opts.cancelled && opts.cancelled()) return null; }
+      }
+    }
+    // final score: every wish counts as (its total / the best total any jewel
+    // reaches for it) x its weight, so stats of different sizes compare fairly
+    const max = opts.wishes.map((w, i) => results.reduce((m, r) => Math.max(m, r.totals[i]), 0) || 1);
+    for (const r of results) r.score = opts.wishes.reduce((a, w, i) => a + w.weight * r.totals[i] / max[i], 0);
+    results.sort((a, b) => (b.ok - a.ok) || (b.score - a.score));
+    return results.slice(0, opts.keep || 100);
+  }
+  // Per-node changes for one result (hover preview / details).
+  async function changes(T, type, seed, nodes, conqueror) {
+    const T2 = T.types[type], so = seed - T2.seedMin, ss = T2.seedMax - T2.seedMin + 1;
+    const out = [];
+    let src = null, gvData = null;
+    if (type === 1) gvData = await gvScan(T.gv, nodes.filter(n => n.type !== 'keystone').map(n => n.id)); else src = await loadSmall(type);
+    for (const n of nodes) {
+      let e = null;
+      if (n.type === 'keystone') { if (conqueror && conqueror.keystone) e = { name: conqueror.keystone.name, sd: conqueror.keystone.sd }; }
+      else if (type === 1) { const d = gvData[n.id]; if (d) { const p = new Uint32Array(ss); let o = 0; for (let s = 0; s < ss; s++) { p[s] = o; o += d.lens[s]; } e = effect(T, 1, so, n, d, p); } }
+      else e = effect(T, type, so, n, src);
+      if (e) out.push({ id: n.id, from: n.name, to: e.name, sd: e.sd });
+    }
+    return out;
+  }
+
+  const api = { urls, reader, nodeLines, lookup, find, changes, possibleLines, keyOf, KIND, loadSmall };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Timeless = api;
 })(typeof window !== 'undefined' ? window : globalThis);

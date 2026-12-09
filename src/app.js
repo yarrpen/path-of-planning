@@ -349,6 +349,7 @@
     // ascendancy bubbles: the chosen ascendancy's art, its edges
     if (state.kind === 'passive') drawAscendancyBackdrops(px);
     drawJewelRadii(px);
+    drawTimelessPreview(px);
     // edges
     const drawEdges = (alloc) => {
       ctx.beginPath();
@@ -1558,7 +1559,7 @@
     closeJewelBox();
     toggleTarget(i);
   }
-  function closeJewelBox() { if (jewelBox === null) return; jewelBox = null; radiusPreview = null; dirty = true; $('jewelBox').hidden = true; }
+  function closeJewelBox() { if (jewelBox === null) return; jewelBox = null; if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; $('jewelBox').hidden = true; }
   function placeJewelBox() {
     if (jewelBox === null) return;
     const box = $('jewelBox'), n = T().data.nodes[jewelBox];
@@ -1621,8 +1622,8 @@
       : '<div class="muted small uEmpty">No unique jewels match</div>';
     box.querySelectorAll('.uItem').forEach(el => {
       el.onmousedown = e => e.preventDefault();
-      el.onmouseenter = () => { radiusPreview = { i: jewelBox, text: shown[Number(el.dataset.k)].text() }; dirty = true; };
-      el.onmouseleave = () => { radiusPreview = null; dirty = true; };
+      el.onmouseenter = () => { radiusPreview = { i: jewelBox, text: shown[Number(el.dataset.k)].text(), list: true }; dirty = true; };
+      el.onmouseleave = () => { if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; };
       el.onclick = () => {
         radiusPreview = null;
         const u = shown[Number(el.dataset.k)];
@@ -1634,8 +1635,8 @@
     });
   }
   $('jbSearch').oninput = searchJewelBox;
-  $('jbSearch').onfocus = searchJewelBox;
-  $('jbSearch').onblur = () => setTimeout(() => { $('jbList').hidden = true; if (radiusPreview) { radiusPreview = null; dirty = true; } }, 150);
+  $('jbSearch').onclick = searchJewelBox;   // not on focus: the list would cover the box's buttons when it opens
+  $('jbSearch').onblur = () => setTimeout(() => { $('jbList').hidden = true; if (radiusPreview && radiusPreview.list) { radiusPreview = null; dirty = true; } }, 150);
   $('jbSearch').onkeydown = e => {
     if (e.key === 'Escape') { e.stopPropagation(); closeJewelBox(); }
     if (e.key === 'Enter') { const f = $('jbList').querySelector('.uItem'); if (f) f.click(); }
@@ -1646,6 +1647,177 @@
   $('jbRemove').onclick = () => { const i = jewelBox; closeJewelBox(); toggleTarget(i); };
   window.addEventListener('keydown', e => { if (e.key === 'Escape') closeJewelBox(); });
   canvas.addEventListener('mousedown', () => { if (document.activeElement === $('jbSearch')) $('jbSearch').blur(); });
+
+
+  // ---------- timeless jewel finder ----------
+  // Pick a socket, list the stats you want (must-haves and weights), and it
+  // tries every seed and conqueror of every timeless jewel on the passives in
+  // that socket's radius. Hovering a result shows the changes on the tree.
+  const TJ_NAMES = { 1: 'Glorious Vanity', 2: 'Lethal Pride', 3: 'Brutal Restraint', 4: 'Militant Faith', 5: 'Elegant Hubris', 6: 'Heroic Tragedy' };
+  const tj = { sock: null, wishes: [], results: [], preview: null, run: 0, types: new Set([1, 2, 3, 4, 5, 6]) };
+  const TLD = () => (window.GAME_DATA || {}).timeless;
+  function tjConquerors(type) {
+    const u = (window.UNIQUES || []).find(x => x[0] === TJ_NAMES[type]);
+    if (!u) return [];
+    const T = TLD();
+    return u[2].split('\n').filter(l => /^Variant:/.test(l) && !/Pre \d/.test(l)).map((l, k) => {
+      const name = l.replace(/^Variant:\s*/, '').split(' ')[0];
+      const ks = T.keystones[T.conquerors[name.toLowerCase()]];
+      return { name, variant: u[2].split('\n').filter(x => /^Variant:/.test(x)).indexOf(l) + 1, keystone: ks ? { name: ks.name, sd: ks.sd } : null };
+    }).filter(c => c.keystone);
+  }
+  const tjSeedShown = (type, seed) => type === 5 ? seed * 20 : seed;
+  function tjItemText(type, seed, conq) {
+    const u = (window.UNIQUES || []).find(x => x[0] === TJ_NAMES[type]);
+    const c = tjConquerors(type).find(x => x.name === conq) || tjConquerors(type)[0];
+    let t = Calc.uniqueText(u[0], u[2], c ? c.variant : undefined).text;
+    t = t.split('\n').map(l => c && l.includes(c.name) && /\d/.test(l) ? l.replace(/\d+/, tjSeedShown(type, seed)) : l).join('\n');
+    return t;
+  }
+  function tjAdj() {
+    const t = T();
+    if (!t.adjList) { t.adjList = t.data.nodes.map(() => []); for (const [a, b] of t.data.edges) { t.adjList[a].push(b); t.adjList[b].push(a); } }
+    return t.adjList;
+  }
+  function tjScope() {
+    const data = T().data, n = data.nodes[tj.sock];
+    const extra = Math.max(0, Math.min(10, Number($('tjExtra').value) || 0));
+    const inR = new Set();
+    data.nodes.forEach((m, k) => { if (!m.asc && m.x !== undefined && (m.type === 'normal' || m.type === 'notable' || m.type === 'keystone') && Math.hypot(m.x - n.x, m.y - n.y) <= 1800) inR.add(k); });
+    const cost = new Map();
+    for (const k of allocated) cost.set(k, 0);
+    let frontier = [...allocated];
+    for (let d = 1; d <= extra; d++) {
+      const next = [];
+      for (const k of frontier) for (const v of tjAdj()[k] || []) if (!cost.has(v) && !data.nodes[v].asc && data.nodes[v].type !== 'mastery') { cost.set(v, d); next.push(v); }
+      frontier = next;
+    }
+    return [...inR].filter(k => cost.has(k)).map(k => { const m = data.nodes[k]; return { id: m.id, idx: k, type: m.type, name: m.name, sd: m.s || [], cost: cost.get(k) }; });
+  }
+  function openTimelessFinder(i) {
+    tj.sock = i;
+    $('tjPanel').hidden = false;
+    $('tjSock').textContent = '· ' + (T().data.nodes[i].name || 'socket');
+    $('tjTypes').innerHTML = Object.entries(TJ_NAMES).map(([t, nm]) => `<label><input type="checkbox" value="${t}"${tj.types.has(+t) ? ' checked' : ''}> ${escHtml(nm)}</label>`).join('');
+    $('tjTypes').querySelectorAll('input').forEach(b => b.onchange = () => { if (b.checked) tj.types.add(+b.value); else tj.types.delete(+b.value); });
+    tjRenderScope(); tjRenderWishes();
+    $('tjResults').innerHTML = ''; $('tjStatus').textContent = '';
+    radiusPreview = { i, text: 'Radius: Large' }; dirty = true;
+  }
+  function tjRenderScope() {
+    if (tj.sock === null) return;
+    const sc = tjScope();
+    $('tjScope').textContent = `${sc.length} passives count (${sc.filter(x => x.type === 'notable').length} notables, ${sc.filter(x => x.type === 'keystone').length} keystones)` + (sc.some(x => x.cost) ? `, ${sc.filter(x => x.cost).length} of them not on your path yet` : '');
+  }
+  function tjRenderWishes() {
+    const box = $('tjWishes');
+    box.innerHTML = tj.wishes.length ? '' : '<div class="muted small">Add the stats you want. Mark a must-have to rule out jewels without it; weights rank the rest.</div>';
+    tj.wishes.forEach((w, k) => {
+      const d = document.createElement('div'); d.className = 'tjWishRow';
+      d.innerHTML = `<span class="t">${escHtml(w.sample)}</span><label class="small"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><select title="Weight">${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="link" title="Remove">&times;</button>`;
+      d.querySelector('input').onchange = e => { w.must = e.target.checked; };
+      d.querySelector('select').onchange = e => { w.weight = Number(e.target.value); };
+      d.querySelector('button').onclick = () => { tj.wishes.splice(k, 1); tjRenderWishes(); };
+      box.appendChild(d);
+    });
+  }
+  let tjCands = null;
+  function tjSuggest() {
+    const T0 = TLD(); if (!T0) return;
+    if (!tjCands) {
+      tjCands = Timeless.possibleLines(T0, [1, 2, 3, 4, 5, 6]);
+      for (const ks of Object.values(T0.keystones)) tjCands.push({ key: 'name:' + ks.name, sample: 'Keystone: ' + ks.name, types: new Set() });
+    }
+    const q = $('tjWish').value.trim().toLowerCase();
+    const words = q.split(/\s+/).filter(Boolean);
+    const box = $('tjWishList');
+    const list = tjCands.filter(c => words.every(w => c.sample.toLowerCase().includes(w)) && !tj.wishes.some(x => x.key === c.key)).slice(0, 50);
+    box.hidden = false;
+    box.innerHTML = list.length ? list.map((c, k) => `<div class="uItem" data-k="${k}"><span>${escHtml(c.sample.replace(/\d+(\.\d+)?/g, '#'))}</span></div>`).join('') : '<div class="muted small uEmpty">Nothing matches</div>';
+    box.querySelectorAll('.uItem').forEach(el => {
+      el.onmousedown = e => e.preventDefault();
+      el.onclick = () => { const c = list[+el.dataset.k]; tj.wishes.push({ key: c.key, sample: c.sample.replace(/\d+(\.\d+)?/g, '#'), weight: 1, must: false }); $('tjWish').value = ''; box.hidden = true; tjRenderWishes(); };
+    });
+  }
+  async function tjRun() {
+    if (tj.sock === null) return;
+    if (!tj.wishes.length) { $('tjStatus').textContent = 'Add at least one stat first.'; return; }
+    const run = ++tj.run;
+    const nodes = tjScope();
+    const types = [...tj.types].sort();
+    if (!types.length) { $('tjStatus').textContent = 'Pick at least one jewel.'; return; }
+    const conquerors = {}; for (const t of types) conquerors[t] = tjConquerors(t);
+    $('tjStatus').textContent = 'Downloading PoB\'s lookup tables...'; $('tjResults').innerHTML = '';
+    try {
+      const res = await Timeless.find(TLD(), { types, nodes, conquerors, wishes: tj.wishes, keep: 60,
+        onProgress: f => { if (run === tj.run) $('tjStatus').textContent = `Searching... ${Math.round(f * 100)}%`; }, cancelled: () => run !== tj.run });
+      if (!res || run !== tj.run) return;
+      tj.results = res.map(r => Object.assign(r, { nodes, conquerorObj: conquerors[r.type].find(c => c.name === r.conqueror) || conquerors[r.type][0] }));
+      $('tjStatus').textContent = res.length ? `Best ${res.length} of every seed tried` : 'No jewel gives any of these stats here.';
+      tjRenderResults();
+    } catch (e) { if (run === tj.run) $('tjStatus').textContent = 'Could not load PoB\'s tables: ' + e.message; }
+  }
+  function tjRenderResults() {
+    const box = $('tjResults');
+    box.innerHTML = '';
+    const top = tj.results.length ? tj.results[0].score || 1 : 1;
+    tj.results.forEach(r => {
+      const d = document.createElement('div'); d.className = 'tjRes' + (r.ok ? '' : ' miss');
+      const tot = tj.wishes.map((w, i) => r.totals[i] ? `${w.sample.replace('#', Math.round(r.totals[i] * 10) / 10)}` : null).filter(Boolean).join(' · ');
+      d.innerHTML = `<div class="top"><span class="nm">${TJ_NAMES[r.type]} ${tjSeedShown(r.type, r.seed)} · ${r.conqueror ? escHtml(r.conqueror) : '<span class="muted">any conqueror</span>'}</span><span class="sc">${r.ok ? '' : 'missing a must-have · '}${Math.round(r.score / top * 100)}%</span></div><div class="tot">${escHtml(tot)}</div>`;
+      d.onmouseenter = () => tjPreview(r);
+      d.onmouseleave = () => { if (!d.classList.contains('open')) tjClearPreview(); };
+      d.onclick = async e => {
+        if (e.target.closest('button')) return;
+        const open = !d.classList.contains('open');
+        box.querySelectorAll('.tjRes.open').forEach(x => { x.classList.remove('open'); const q = x.querySelector('.det'); if (q) q.remove(); });
+        if (!open) return;
+        d.classList.add('open');
+        const ch = await Timeless.changes(TLD(), r.type, r.seed, r.nodes, r.conquerorObj);
+        const keys = new Set(tj.wishes.map(w => w.key));
+        const hitL = l => keys.has(Timeless.keyOf(l));
+        const rel = ch.filter(c => c.sd.some(hitL) || (c.to && keys.has('name:' + c.to)));
+        const det = document.createElement('div'); det.className = 'det';
+        det.innerHTML = (rel.length ? rel.map(c => `<div class="n">${escHtml(c.from)}${c.to !== c.from ? ' → ' + escHtml(c.to) : ''}${(r.nodes.find(x => x.id === c.id) || {}).cost ? ' <span class="muted">(not on your path)</span>' : ''}</div>` + c.sd.map(l => `<div class="l${hitL(l) ? ' hit' : ''}">${escHtml(l)}</div>`).join('')).join('') : '<div class="muted">No passives with your stats.</div>')
+          + `<div class="buttons" style="margin-top:6px"><button class="primary tjSocket">Socket this jewel</button></div>`;
+        det.querySelector('.tjSocket').onclick = () => {
+          BuildPanel.setSocketItem(T().data.nodes[tj.sock].id, tjItemText(r.type, r.seed, r.conqueror));
+          toast(`${TJ_NAMES[r.type]} ${tjSeedShown(r.type, r.seed)} socketed (Ctrl+Z to undo)`);
+        };
+        d.appendChild(det);
+        tjPreview(r);
+      };
+      box.appendChild(d);
+    });
+  }
+  async function tjPreview(r) {
+    const run = tj.run;
+    const ch = await Timeless.changes(TLD(), r.type, r.seed, r.nodes, r.conquerorObj);
+    if (run !== tj.run) return;
+    const keys = new Set(tj.wishes.map(w => w.key));
+    const m = new Map();
+    for (const c of ch) { const i = idxOf(c.id); if (i !== undefined) m.set(i, { to: c.to, sd: c.sd, hit: c.sd.some(l => keys.has(Timeless.keyOf(l))) || keys.has('name:' + c.to) }); }
+    tj.preview = m; dirty = true;
+  }
+  function tjClearPreview() { tj.preview = null; dirty = true; }
+  function closeTimelessFinder() { tj.run++; $('tjPanel').hidden = true; tj.sock = null; tj.preview = null; radiusPreview = null; dirty = true; }
+  $('tjClose').onclick = closeTimelessFinder;
+  $('tjGo').onclick = tjRun;
+  $('tjExtra').oninput = tjRenderScope;
+  $('tjWish').oninput = tjSuggest;
+  $('tjWish').onfocus = tjSuggest;
+  $('tjWish').onblur = () => setTimeout(() => { $('tjWishList').hidden = true; }, 150);
+  $('tjWish').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { const f = $('tjWishList').querySelector('.uItem'); if (f) f.click(); } if (e.key === 'Escape') $('tjWishList').hidden = true; };
+  $('jbTimeless').onclick = () => { const i = jewelBox; closeJewelBox(); openTimelessFinder(i); };
+  function drawTimelessPreview(px) {
+    if (!tj.preview) return;
+    const data = T().data;
+    for (const [i, c] of tj.preview) {
+      const n = data.nodes[i];
+      const r = Math.max(radiusOf(data, n), 2.5 * px) + Math.max(24, 4 * px);
+      ring(n.x, n.y, r, c.hit ? '#3fdc5a' : 'rgba(170,120,255,.55)', c.hit ? Math.max(14, 3 * px) : Math.max(6, 1.5 * px));
+    }
+  }
 
   function toggleTarget(i) {
     const n = T().data.nodes[i];
@@ -1797,14 +1969,16 @@
       const nodes = t.data.nodes;
       const qToks = tokens(q);
       if (!t.searchToks) t.searchToks = txt.map(x => x.split('\n').map(tokens));
-      const close = [];
+      const close = [], loose = [];
       for (let i = 0; i < txt.length; i++) {
         if (!ascShown(nodes[i])) continue;
         if (txt[i].includes(q)) searchMatches.push(i);
         else if (qToks.length && t.searchToks[i].some(l => fuzzyLine(l, qToks))) close.push(i);
+        // looser still: every word starts a word somewhere in the node
+        else if (qToks.length && qToks.every(w => t.searchToks[i].some(l => l.some(tok => wordMatch(tok, w))))) loose.push(i);
       }
       exact = searchMatches.length;
-      for (const i of close) { searchMatches.push(i); searchClose.add(i); }
+      for (const i of [...close, ...loose]) { searchMatches.push(i); searchClose.add(i); }
     }
     const nClose = searchClose.size;
     $('searchInfo').textContent = q.length >= 2 ? `${exact} match${exact === 1 ? '' : 'es'}${nClose ? ` + ${nClose} close (amber)` : ''}` : '';
@@ -2150,6 +2324,7 @@
     let stateText = isT ? 'Target (click to remove)' : isA ? 'Avoided (right click to allow)'
       : allocated.has(i) ? 'On path' : '';
     if (n.type === 'start' && state.kind === 'passive' && n.cls !== st.classIndex) stateText = 'Click to switch to this class';
+    if (tj.preview && tj.preview.has(i)) { const c = tj.preview.get(i); html += `<div class="tJewel"><div class="tjHead">With this timeless jewel${c.to !== n.name ? ': ' + escHtml(c.to) : ''}</div>` + c.sd.map(l => `<div class="tstat">${escHtml(l)}</div>`).join('') + '</div>'; }
     if (n.type === 'jewel') html += jewelTooltip(i);
     if (n.type === 'jewel' && state.kind === 'passive' && stateText) stateText = isT ? 'Target (click to pick its jewel)' : stateText;
     if (stateText) html += `<div class="tstate">${stateText}</div>`;

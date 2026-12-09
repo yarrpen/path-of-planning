@@ -56,6 +56,17 @@ Rebuild it with `npm run build:html`.
     least N ... in Radius" thresholds met or not, stats gained or lost
     (Unnatural Instinct style), keystone swaps and Glorious Vanity's Vaal
     stats, and which of the jewel's lines the calculator doesn't count.
+  - **Timeless jewel finder**: "Find timeless jewel" in a socket's box. Tick
+    the jewels to try (Glorious Vanity, Lethal Pride, Brutal Restraint,
+    Militant Faith, Elegant Hubris, Heroic Tragedy), choose how far off your
+    path passives may be and still count, and add the stats or keystones you
+    want, each with a weight and an optional must-have. It tries every seed
+    and conqueror on the passives in the socket's radius and ranks them (each
+    stat counts as its total over the best total any jewel reaches, times its
+    weight). Hover a result to see the changed passives on the tree (green:
+    gives what you asked for), click it for the details and "Socket this
+    jewel". Uses Path of Building's timeless jewel tables (MIT), downloaded
+    from PoB's repository the first time.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
     tooltip, click it to edit. Slots show the item's in-game picture.
@@ -128,7 +139,8 @@ Rebuild it with `npm run build:html`.
   words you typed appear in that order in one line, with other words in
   between allowed and word starts or plurals accepted, so "all resistances"
   also finds "all Elemental Resistances" and "crit multi" finds "Critical
-  Strike Multiplier".
+  Strike Multiplier". Looser still, a node counts as close when every word
+  you typed starts a word somewhere in it ("crit dama").
 - Nodes are drawn with the in-game icons and frames (GGG's official sprite
   sheets from the tree exports).
 - **Highlight groups** (atlas) lights up the mechanics you tick and dims the

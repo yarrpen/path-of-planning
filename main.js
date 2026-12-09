@@ -311,8 +311,7 @@ ipcMain.handle('pob:fetch', async (_e, url) => {
 // has the jewel, kept in the data folder, read here; the page gets only the
 // few bytes per node it asks for.
 let gvReader = null;
-ipcMain.handle('gv:lookup', async (_e, seed, ids) => {
-  try {
+async function gvLoad() {
     if (!gvReader) {
       require('./src/data/game.js');
       const T = require('./src/timeless.js');
@@ -328,8 +327,22 @@ ipcMain.handle('gv:lookup', async (_e, seed, ids) => {
       }
       gvReader = T.reader(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), gv);
     }
+    return gvReader;
+}
+ipcMain.handle('gv:lookup', async (_e, seed, ids) => {
+  try {
+    await gvLoad();
     const result = {};
     for (const id of ids || []) result[id] = gvReader(Number(seed), Number(id));
+    return { ok: true, result };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+// the timeless jewel finder: every seed's bytes for the given nodes
+ipcMain.handle('gv:scan', async (_e, ids) => {
+  try {
+    const read = await gvLoad();
+    const result = {};
+    for (const id of ids || []) result[id] = read.scan(Number(id));
     return { ok: true, result };
   } catch (e) { return { ok: false, error: e.message }; }
 });

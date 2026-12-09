@@ -282,9 +282,21 @@ const timeless = { conquerors: {}, keystones: {} };
   for (const m of map.matchAll(/^nodeIDList\["localIdToGlobalId"\]\[1\]\[(\d+)\] = (\d+)/gm)) l2g[m[1]] = +m[2];
   timeless.gv = {
     size: +/nodeIDList\["size"\] = (\d+)/.exec(map)[1], seedMin: 100, seedMax: 8000, additionsCount: 337, idx, l2g,
-    nodes: arr(lp.nodes).map(n => n && /^vaal_/.test(n.id || '') ? stat(n) : 0),
+    sizeNotable: +/nodeIDList\["sizeNotable"\] = (\d+)/.exec(map)[1],
+    nodes: arr(lp.nodes).map(n => n ? Object.assign(stat(n), { id: n.id }) : 0),
     adds: arr(lp.additions).map(stat),
   };
+  // the other timeless jewels (PoB's LethalPride.zip etc.: one byte per
+  // notable per seed), for the timeless jewel finder; their tables are
+  // downloaded from PoB's repository when the finder runs
+  const l2gAll = {};
+  for (const m of map.matchAll(/^nodeIDList\["localIdToGlobalId"\]\[(\d+)\]\[(\d+)\] = (\d+)/gm)) (l2gAll[m[1]] = l2gAll[m[1]] || {})[m[2]] = +m[3];
+  timeless.l2g = l2gAll;
+  const dataLua = fs.readFileSync(path.join(POB, 'Modules', 'Data.lua'), 'utf8');
+  const tbl = name => { const b = new RegExp('data\\.' + name + ' = \\{([\\s\\S]*?)\\n\\}').exec(dataLua)[1]; const o = {}; for (const m of b.matchAll(/\[(\d+)\] = ([^,\n]+)/g)) o[m[1]] = m[2].trim().replace(/"/g, ''); return o; };
+  const names = tbl('timelessJewelTypes'), mins = tbl('timelessJewelSeedMin'), maxs = tbl('timelessJewelSeedMax');
+  timeless.types = {};
+  for (const k of Object.keys(names)) if (+k <= 6) timeless.types[k] = { name: names[k], seedMin: eval(mins[k]), seedMax: eval(maxs[k]) };
   const mp = fs.readFileSync(path.join(POB, 'Modules', 'ModParser.lua'), 'utf8');
   for (const m of mp.matchAll(/\["(\w+)"\]\s*=\s*\{\s*id = "?(\w+)"?, type = "(\w+)" \}/g)) timeless.conquerors[m[1]] = m[3] + '_keystone_' + m[2];
 }
