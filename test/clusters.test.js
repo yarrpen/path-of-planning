@@ -1,9 +1,9 @@
 // Cluster jewel layout and costs. Usage: node test/clusters.test.js
 const assert = require('assert');
 global.window = {};
-require('../src/data/passive.js');
+require('../src/games/poe1/data/passive.js');
 const data = window.TREE_DATA.passive;
-const CL = require('../src/clusters.js');
+const CL = require('../src/games/poe1/clusters.js');
 
 // a large socket takes any size, a socket inside a large takes medium or small
 const outer = data.nodes.find(n => n.xj !== undefined).id;

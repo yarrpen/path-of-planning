@@ -355,13 +355,33 @@ Data comes from Grinding Gear Games' official exports:
 - Passive tree: `grindinggear/skilltree-export`, tag 3.30.0 (labelled "3.30.0 preview", 2026-11-12)
 - Atlas tree: `grindinggear/atlastree-export`, commit "3.30.0c" (2026-11-19)
 - PoE2 passive tree: `grindinggear/poe2-skilltree-export`, commit "0.5.5"
-  (2026-09-05), with its sprite sheets (`src/assets/poe2-*.webp`). For a new
+  (2026-09-05), with its sprite sheets (`src/games/poe2/assets/poe2-*.webp`). For a new
   PoE2 patch: `git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x`
   then `npm run data:poe2 -- /tmp/poe2x <version>`.
 
-What differs between the games and trees is declared in `src/games.js`
-(features per tree); the renderer, solver, search, stat totals and overlay
-are shared.
+## Code layout
+
+- `src/core/`: shared by every game: the app (`app.js`: rendering, pathing,
+  search, stat totals, side panel, mastery box, imports and build files),
+  the graph and Steiner solver (`graph.js`, `solver.js`, `worker.js`), the
+  in-game overlay and its matcher, and `games.js`, which lists the games,
+  their trees and simple per-tree facts.
+- `src/games/poe1/`: Path of Exile 1: its tree data and sprite sheets
+  (`data/`, `assets/`), sprite frames (`rules.js`), cluster jewels
+  (`clusters.js` layout, `clusters-ui.js`), the jewel box and radius rings
+  (`jewels-ui.js`), the timeless jewel finder (`timeless.js`,
+  `timeless-ui.js`), items and calcs (`calc.js`, `buildpanel.js`,
+  `build.js`), atlas league-mechanic groups (`atlas.js`) and tree links /
+  PoB codes (`treelink.js`).
+- `src/games/poe2/`: Path of Exile 2: its data and sprites, and `rules.js`
+  (weapon sets, attribute passives, class overrides, the Oracle's hidden
+  passives, granted points).
+
+Each game module registers with `Games.define(game, (core, shared) => hooks,
+{ kinds })`. The core calls its hooks (`nodeParts`, `beforeSolve`,
+`extraTargets`, `drawOver`, `hitAt`, `tooltipSocket`, `panel`...) only
+while one of its trees is open, so a new game is a data file, an entry in
+`src/core/games.js` and a module with the hooks it needs.
 
 Items and calculations use Path of Building Community's data (MIT licence;
 game data (c) Grinding Gear Games): item bases, gems and their per-level
@@ -372,7 +392,7 @@ PathOfBuildingCommunity/PathOfBuilding and run
 `npm run gamedata -- <path to PathOfBuilding/src>`. The Lua files are read
 as data (`scripts/luadata.js`), never run.
 
-The unique list (`src/data/uniques.js`) comes from PoB's `Data/Uniques/*.lua`
+The unique list (`src/games/poe1/data/uniques.js`) comes from PoB's `Data/Uniques/*.lua`
 (same licence); refresh it with `npm run uniques -- <path to PathOfBuilding/src>`.
 Watcher's Eye and other generated uniques aren't in it yet. Wickerman parts
 come from PoB's `Data/Viscera.lua`; pass a RePoE data folder as a second
@@ -381,7 +401,7 @@ argument to add their minimum item levels (RePoE `mods.json`).
 Item pictures in the Items dialog are Grinding Gear Games' own art, loaded
 from their CDN (`web.poecdn.com/image/Art/2DItems/...`) when the dialog
 opens; if a picture can't load, the slot shows the item's name instead. The
-name-to-art-path table (`src/data/item-art.js`) comes from RePoE
+name-to-art-path table (`src/games/poe1/data/item-art.js`) comes from RePoE
 (https://github.com/repoe-fork/repoe, MIT licence, Copyright (c) 2016
 brather1ng), export 3.30.0.6. To update, check out
 repoe-fork/repoe-fork.github.io and run

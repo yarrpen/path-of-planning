@@ -312,8 +312,8 @@ ipcMain.handle('pob:fetch', async (_e, url) => {
 // into the data folder. The page gets small tables whole; Glorious Vanity
 // (~50 MB raw) stays here and the page asks for the bytes it needs.
 async function tjFile(name) {
-  require('./src/data/game.js');
-  const T = require('./src/timeless.js');
+  require('./src/games/poe1/data/game.js');
+  const T = require('./src/games/poe1/timeless.js');
   if (!T.ALL_FILES.includes(name)) throw new Error('unknown table ' + name);
   const bundled = path.join(__dirname, 'timeless', name);
   if (fs.existsSync(bundled)) return fs.readFileSync(bundled);
@@ -332,8 +332,8 @@ ipcMain.handle('tj:file', async (_e, name) => {
 let gvReader = null;
 async function gvLoad() {
     if (!gvReader) {
-      require('./src/data/game.js');
-      const T = require('./src/timeless.js');
+      require('./src/games/poe1/data/game.js');
+      const T = require('./src/games/poe1/timeless.js');
       const gv = globalThis.GAME_DATA.timeless.gv;
       const parts = [];
       for (const f of T.ALL_FILES.filter(f => f.startsWith('GloriousVanity'))) parts.push(await tjFile(f));

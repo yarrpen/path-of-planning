@@ -1,7 +1,7 @@
 // Round-trips official-format tree codes through the link reader.
 // Usage: node test/treelink.test.js
 const assert = require('assert');
-const { decodeTreeLink } = require('../src/treelink.js');
+const { decodeTreeLink } = require('../src/games/poe1/treelink.js');
 const toCode = bytes => Buffer.from(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
 const be = id => [id >> 8, id & 255];
 
@@ -36,7 +36,7 @@ assert.deepStrictEqual(decodeTreeLink(`https://poeplanner.com/atlas-tree/${pp}`)
 assert.strictEqual(decodeTreeLink('hello'), null);
 
 // Path of Building: base64url(zlib(XML)), active spec, mastery choices, share links
-const { pobRawUrl, pobBytes, decodePob } = require('../src/treelink.js');
+const { pobRawUrl, pobBytes, decodePob } = require('../src/games/poe1/treelink.js');
 const pobXml = `<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding><Build level="90" className="Witch" ascendClassName="Necromancer">
 </Build><Tree activeSpec="2"><TreeView searchStr=""/>
@@ -57,7 +57,7 @@ const syncCheck = decodePob(pobCode).then(async l => {
   assert.strictEqual(pobRawUrl('https://poe.ninja/pob/1a2b'), 'https://poe.ninja/poe1/pob/raw/1a2b');
   assert.strictEqual(pobRawUrl('https://www.pathofexile.com/passive-skill-tree/AAAABg'), null);
   // writing PoB codes: read back by the same parser
-  const T = require('../src/treelink.js');
+  const T = require('../src/games/poe1/treelink.js');
   const out = await T.encodePob({ className: 'Witch', classId: 3, nodes: [100, 200, 2491], clusterIds: [65760, 65762],
     choices: { 200: 1234 }, jewels: { 2491: { kind: 'large', passives: 8, notables: 3, sockets: 2, label: "Kitava's Gift" } } });
   const back = await T.decodePob(out);

@@ -2,10 +2,10 @@
 // and that each step is connected to what came before. Usage: node test/steps.test.js
 global.window = {};
 const assert = require('assert');
-const passive = require('../src/data/passive.js');
-const { solve } = require('../src/solver.js');
-const { buildGraph, startIndexFor } = require('../src/graph.js');
-const { buildSteps } = require('../src/steps.js');
+const passive = require('../src/games/poe1/data/passive.js');
+const { solve } = require('../src/core/solver.js');
+const { buildGraph, startIndexFor } = require('../src/core/graph.js');
+const { buildSteps } = require('../src/core/steps.js');
 const root = startIndexFor(passive, 3);
 const graph = buildGraph(passive, { root });
 const names = ['Elemental Equilibrium', 'Whispers of Doom', 'Heart of Thunder', 'Mind Over Matter', 'Pain Attunement'];

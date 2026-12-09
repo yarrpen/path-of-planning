@@ -3,15 +3,15 @@ global.window = {};
 const path = require('path');
 const assert = require('assert');
 const src = p => path.join(__dirname, '..', 'src', p);
-require(src('data/poe2.js'));
+require(src('games/poe2/data/poe2.js'));
 const data = window.TREE_DATA.poe2;
-const Games = require(src('games.js'));
-const { solve } = require(src('solver.js'));
-const { buildGraph, startIndexFor } = require(src('graph.js'));
+const Games = require(src('core/games.js'));
+const { solve } = require(src('core/solver.js'));
+const { buildGraph, startIndexFor } = require(src('core/graph.js'));
 
 // games: every tree belongs to a game, PoE2 has no atlas yet
 for (const [kind, t] of Object.entries(Games.TREES)) assert(Games.GAMES[t.game].trees.includes(kind), kind);
-assert(Games.has('poe2', 'weaponSets') && !Games.has('poe2', 'clusters') && Games.has('passive', 'clusters'));
+assert(Games.has('poe2', 'classes') && !Games.has('poe2', 'bloodlines') && Games.has('passive', 'bloodlines') && !Games.has('poe2', 'pobCode'));
 assert(Games.GAMES.poe2.pending.atlas);
 
 // data shape

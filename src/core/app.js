@@ -1,4 +1,5 @@
-/* Path of Planning: UI, rendering and state. */
+/* Path of Planning core: UI, rendering, pathing and state for every game.
+   Game rules live in src/games/<game>/ modules (see the hooks below). */
 (function () {
   'use strict';
 
@@ -25,12 +26,10 @@
       if (n.rem) n.rem = n.rem.map(clean);
     }
     for (const o of DATA[kind].overrides || []) o.s = o.s.map(clean);
+    // sprite sheets live in their game's folder (games/<game>/assets/)
+    for (const sh of Object.values(DATA[kind].sprites.sheets)) sh.file = Games.GAMES[Games.gameOf(kind)].assets + sh.file;
   }
 
-  // Atlas league mechanics: each has a colour for highlighting; its icon is
-  // the in-game region icon.
-  const mechanics = DATA.atlas.mechanics || [];
-  const mechColor = i => `hsl(${Math.round(i * 360 / Math.max(1, mechanics.length) * 7) % 360}, 75%, 60%)`;
 
   // ---------- in-game sprites (GGG's official tree art) ----------
   const images = {};
@@ -40,7 +39,7 @@
   function spriteUrl(file) {
     if (spriteUrls[file]) return spriteUrls[file];
     const embedded = window.SPRITE_DATA && window.SPRITE_DATA[file];
-    if (!embedded) return (spriteUrls[file] = 'assets/' + file);
+    if (!embedded) return (spriteUrls[file] = file);
     const bin = atob(embedded);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -49,42 +48,16 @@
   function sheetImage(file) {
     if (!images[file]) {
       const img = new Image();
-      img.onload = () => { img.ready = true; dirty = true; renderMechanics(); };
+      img.onload = () => { img.ready = true; dirty = true; for (const m of modules) if (m.spritesLoaded) m.spritesLoaded(); };
       img.src = spriteUrl(file);
       images[file] = img;
     }
     return images[file];
   }
   // Which sprites make up a node: [sheet, key] for the icon, then the frame.
+  // Each game's module knows its sprite sheets (src/games/*/).
   function nodeParts(data, n, alloc) {
-    const ic = n.attr && data.kind === 'poe2' ? attrNode(n).ic : n.ic;
-    const icon = ic !== undefined ? data.icons[ic] : null;
-    const A = alloc ? 'Active' : 'Inactive';
-    if (data.kind === 'poe2') {
-      if (n.type === 'ascStart') return [['frame', 'AscendancyStartNode']];
-      if (n.type === 'start') return [];
-      if (n.asc !== undefined) {
-        const big = n.type === 'notable' || n.mc;
-        return [[(big ? 'notable' : 'normal') + A, icon], ['frame', `AscendancyFrame${big ? 'Notable' : 'Normal'}${alloc ? 'Allocated' : 'Unallocated'}`]];
-      }
-    }
-    if (n.asc !== undefined) {
-      const sh = Object.entries(data.sprites.sheets).find(([k, v]) => (k === 'ascendancy' || /Bloodline$/.test(k)) && v.coords['Classes' + n.asc]);
-      const key = sh ? sh[0] : 'ascendancy';
-      if (n.type === 'ascStart') return [[key, 'AscendancyMiddle']];
-      const big = n.type === 'notable' || n.mc;
-      return [[(big ? 'notable' : 'normal') + A, icon], [key, `AscendancyFrame${big ? 'Large' : 'Small'}${alloc ? 'Allocated' : 'Normal'}`]];
-    }
-    switch (n.type) {
-      case 'normal': return [['normal' + A, icon], ['frame', alloc ? 'PSSkillFrameActive' : 'PSSkillFrame']];
-      case 'notable': return [['notable' + A, icon], ['frame', alloc ? 'NotableFrameAllocated' : 'NotableFrameUnallocated']];
-      case 'keystone': return [['keystone' + A, icon], ['frame', alloc ? 'KeystoneFrameAllocated' : 'KeystoneFrameUnallocated']];
-      case 'jewel': return [['frame', alloc ? 'JewelFrameAllocated' : 'JewelFrameUnallocated']];
-      case 'gateway': return [['wormhole' + A, 'Wormhole'], ['frame', alloc ? 'WormholeFrameAllocated' : 'WormholeFrameUnallocated']];
-      case 'mastery': return alloc && n.ica !== undefined ? [['masteryActiveSelected', data.icons[n.ica]]] : [['masteryInactive', icon]];
-      case 'label': return [['mastery', icon]];
-      default: return [];
-    }
+    return firstOf(data.kind, 'nodeParts', data, n, alloc) || [];
   }
   // Draws a node's sprites in world space. Returns false if the art isn't ready.
   function drawSprites(data, n, alloc) {
@@ -113,17 +86,6 @@
     if (c) r = c[2] / data.sprites.zoom / 2 * (n.type === 'mastery' || n.type === 'label' ? 0.6 : 0.85);
     n._r = r;
     return r;
-  }
-  // CSS for a small copy of a region icon in the side panel.
-  function mechIconStyle(m, size) {
-    const data = DATA.atlas;
-    const label = data.nodes.find(n => n.type === 'label' && n.m === m && n.ic !== undefined);
-    const sheet = data.sprites.sheets.mastery;
-    const c = label && sheet.coords[data.icons[label.ic]];
-    if (!c) return '';
-    const k = size / c[2];
-    const img = sheetImage(sheet.file);
-    return `background-image:url("${img.src}");background-size:${sheet.w * k}px ${sheet.h * k}px;background-position:${-c[0] * k}px ${-c[1] * k}px;`;
   }
 
   // ---------- per-tree static info ----------
@@ -211,7 +173,7 @@
   function statHits() {
     if (!statKey) return null;
     const data = T().data, st = S();
-    const tree = [], cl = [];
+    const tree = [];
     const ks = statKey.startsWith('ks:') ? statKey.slice(3) : null;
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
@@ -224,10 +186,9 @@
         if (c) tree.push([i, String(st.choices[n.id]) !== String(c.id)]);
       }
     }
-    for (const e of clusters.all) for (const n of e.nodes) {
-      if (ks ? n.type === 'keystone' && n.name === ks : linesOf(n.sd).some(l => statKeyOf(l) === statKey)) cl.push([e, n]);
-    }
-    return { tree, cl };
+    // nodes a game module adds (PoE1 cluster jewel nodes): [{n, r, taken}]
+    const extra = gather('statHits', ks, lines => linesOf(lines).some(l => statKeyOf(l) === statKey));
+    return { tree, extra };
   }
   let searchCursor = -1;
   let hover = -1;
@@ -236,72 +197,46 @@
   const S = () => state[state.kind];
   // does the open tree have this feature? (src/games.js)
   const F = feature => Games.has(state.kind, feature);
+  // ---------- game modules (src/games/*/): hooks the core calls on the open tree ----------
+  // Each module is installed once with the core's interface (below) and says
+  // which trees it serves. hook() calls every active module, first() returns
+  // the first answer, collect() joins HTML, gather() joins lists. Hooks:
+  //   sprites      nodeParts(data, n, alloc), spritesLoaded()
+  //   nodes        hidden(n), nodeStats(n), dim(n, i)
+  //   solving      beforeSolve(), extraTargets(list), avoid(list), ascWant(ids, st),
+  //                afterSolve(), afterAlloc(), extraCost(), altExtra(jewels)
+  //   drawing      drawBackdrop(px), drawPaths(edgeGeo, data), pathColor(i),
+  //                drawBeforeNodes(px, visible), drawAfterNodes(px), drawOver(px), frame(on)
+  //   input        click(i, n), hitAt(sx, sy) -> {key, tooltip, click}, key(e, typing),
+  //                toggleTarget(n, at, st), targetRemoved(id, st), afterToggle(id, at, st), closeBoxes()
+  //   tooltips     typeNote(n, esc), tooltip(n, i, esc), tooltipNote(n, i), tooltipSocket(n, i), stateText(n, isT, text)
+  //   panel        panel(on, budget), budget(b), statHits(ks, match), statLines(addAll, keystones)
+  //   state        clear(st, level), saveBuild(obj, st), loadBuild(obj, st)
+  //   sharing      shareTree(t, st, data), shareCode(t), linkJewels(...), linkBuild(link, prev),
+  //                overlayPlan(steps, extra, edges)
+  //   expose       functions added to window.__planner (tests)
+  let modules = [];
+  const activeOn = kind => modules.filter(m => m.kinds.includes(kind));
+  const hook = (name, ...a) => { for (const m of activeOn(state.kind)) if (m[name]) m[name](...a); };
+  const first = (name, ...a) => firstOf(state.kind, name, ...a);
+  function firstOf(kind, name, ...a) {
+    for (const m of activeOn(kind)) if (m[name]) { const v = m[name](...a); if (v !== undefined) return v; }
+    return undefined;
+  }
+  const collect = (name, ...a) => activeOn(state.kind).map(m => (m[name] ? m[name](...a) || '' : '')).join('');
+  const gather = (name, ...a) => activeOn(state.kind).flatMap(m => (m[name] ? m[name](...a) || [] : []));
+  // points the open tree spends outside the tree's own nodes (PoE1 cluster jewels)
+  const extraCost = () => activeOn(state.kind).reduce((t, m) => t + (m.extraCost ? m.extraCost() : 0), 0);
+  let hoverExtra = null;   // key of the hovered thing a game module drew (a cluster node)
   // PoE2 class starts are shared by two classes (Witch and Sorceress...)
   const classesOf = n => (Array.isArray(n.cls) ? n.cls : [n.cls]);
   // PoE2's export lists classes that aren't in the game yet: they have no ascendancies
   const playable = ci => T().data.kind !== 'poe2' || (T().data.ascendancies || []).some(a => a.cls === ci);
   const startName = n => { const d = T().data, l = classesOf(n).filter(playable); return (l.length ? l : classesOf(n)).map(ci => d.classes[ci]).join(' / '); };
-  // PoE2: nodes that only exist with an ascendancy (the Oracle's hidden passives)
-  const nodeShown = n => ascShown(n) && (!n.uc || S().ascendancy === n.uc.a);
-  // PoE2 attribute passives: Strength, Dexterity or Intelligence, per node or the default
-  const ATTRS = { str: 'Strength', dex: 'Dexterity', int: 'Intelligence' };
-  function attrDefault() {
-    const st = S();
-    if (st.attrDefault) return st.attrDefault;
-    const a = (T().data.classAttr || [])[st.classIndex] || [1, 0, 0];
-    return ['str', 'dex', 'int'][a.indexOf(Math.max(...a))];
-  }
-  const attrOf = n => (S().attrs || {})[n.id] || attrDefault();
-  // what an attribute node gives with its current pick: {name, s, ic}
-  const attrNode = n => { const d = T().data; return d.overrides[d.attributes[attrOf(n)]] || n; };
-  const nodeStats = n => (n.attr && F('attributes') ? attrNode(n).s : n.s);
-  // PoE2 class overrides: a few passives near each start change with the class
-  let overridesFor = null;
-  function applyOverrides() {
-    if (!F('overrides')) return;
-    const t = T(), d = t.data, ci = S().classIndex;
-    if (overridesFor === ci) return;
-    overridesFor = ci;
-    const ov = (d.classOverrides || [])[ci] || {};
-    d.nodes.forEach((n, i) => {
-      if (n._base) { Object.assign(n, n._base); delete n._base; }
-      const k = ov[n.id];
-      if (k === undefined) return;
-      const o = d.overrides[k];
-      n._base = { name: n.name, s: n.s, ic: n.ic };
-      n.name = o.name; n.s = o.s; if (o.ic !== undefined) n.ic = o.ic;
-      n._r = 0;
-    });
-    d.nodes.forEach((n, i) => { t.searchText[i] = (n.name + '\n' + n.s.join('\n')).toLowerCase(); });
-    t.searchToks = null;
-  }
-  // PoE2 weapon sets: targets tagged set I or II; path nodes that only lead to
-  // one set's targets are paid from that set's points. index -> 1 | 2
-  let wsetOf = new Map();
-  let wsetMode = 0;   // what a click adds: 0 shared, 1 set I, 2 set II
-  function weaponSets() {
-    wsetOf = new Map();
-    if (!F('weaponSets')) return;
-    const st = S(), tags = st.wsets || {};
-    if (!Object.keys(tags).length) return;
-    const root = rootIndex(), adj = new Map();
-    for (const [a, b] of result.edges) { if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []); adj.get(a).push(b); adj.get(b).push(a); }
-    // tags below each node: bit 1 shared target, bit 2 set I, bit 4 set II
-    const below = new Map(), order = [], parent = new Map([[root, -1]]);
-    for (let q = [root], k = 0; k < q.length; k++) { order.push(q[k]); for (const w of adj.get(q[k]) || []) if (!parent.has(w)) { parent.set(w, q[k]); q.push(w); } }
-    const targetIdx = new Set([...st.targets, ...(st.fixed || [])].map(idxOf));
-    for (let k = order.length - 1; k >= 0; k--) {
-      const v = order[k], n = T().data.nodes[v];
-      let m = below.get(v) || 0;
-      if (targetIdx.has(v)) m |= tags[n.id] === 1 ? 2 : tags[n.id] === 2 ? 4 : 1;
-      below.set(v, m);
-      const p = parent.get(v);
-      if (p !== undefined && p !== -1) below.set(p, (below.get(p) || 0) | m);
-    }
-    for (const [v, m] of below) if (v !== root && (m === 2 || m === 4)) wsetOf.set(v, m === 2 ? 1 : 2);
-  }
-  const WSET_COLOR = { 1: '#e0735c', 2: '#5cc98a' };
-  const WSET_NAME = { 1: 'Weapon set I', 2: 'Weapon set II' };
+  // nodes a game module hides (PoE2: the Oracle's hidden passives without the Oracle)
+  const nodeShown = n => ascShown(n) && !first('hidden', n);
+  // a node's stat lines (a game module can change them: PoE2 attribute picks)
+  const nodeStats = n => first('nodeStats', n) || n.s;
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
   const idxOf = id => T().byId.get(id);
   // Ascendancy nodes only count (and show) for the chosen ascendancy and Bloodline.
@@ -317,8 +252,7 @@
     if (!F('classes')) return;
     const t = T(), data = t.data, st = S();
     const planned = [...new Set([...st.targets, ...(st.fixed || [])])];
-    // a hidden passive the ascendancy unlocks needs the ascendancy node that unlocks it
-    for (const id of planned.slice()) { const i = idxOf(id), n = i !== undefined && data.nodes[i]; if (n && n.uc && st.ascendancy === n.uc.a) planned.push(...n.uc.n); }
+    hook('ascWant', planned, st);
     const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascShown(data.nodes[i]));
     for (const id of [st.ascendancy, st.bloodline]) {
       const info = id && t.ascInfo.get(id);
@@ -395,86 +329,6 @@
 
   // ---------- drawing ----------
 
-  // Jewel radius rings, like PoB: every socketed jewel with a radius, plus a
-  // preview for the jewel hovered in the jewel box's list.
-  const RADIUS_STYLE = { small: [0, 960, '187,102,0'], medium: [0, 1440, '102,255,204'], large: [0, 1800, '80,80,230'], 'very large': [0, 2400, '193,0,255'], massive: [0, 2880, '11,147,0'] };
-  const RING_STYLE = { small: [960, 1320, '211,84,0'], medium: [1320, 1680, '102,255,204'], large: [1680, 2040, '80,80,230'], 'very large': [2040, 2400, '193,0,255'], massive: [2400, 2880, '11,147,0'] };
-  function jewelRadius(text) {
-    if (!text) return null;
-    const ring = text.match(/Only affects Passives in (Small|Medium|Large|Very Large|Massive) Ring/i);
-    if (ring) return RING_STYLE[ring[1].toLowerCase()];
-    const rm = text.match(/^Radius:\s*(Small|Medium|Large|Very Large|Massive)\s*$/mi);
-    return rm ? RADIUS_STYLE[rm[1].toLowerCase()] : null;
-  }
-  let radiusPreview = null;   // { id: socket id, text }
-  // A jewel socket by id: a tree socket, or one on a cluster jewel.
-  //   -> { n (has x, y, name), i (tree index or undefined), hit ({e, n} for
-  //   cluster sockets), on (allocated) } or null
-  function socketRef(id) {
-    if (id === null || id === undefined) return null;
-    const i = idxOf(Number(id));
-    if (i !== undefined) return { n: T().data.nodes[i], i, on: allocated.has(i) };
-    for (const e of clusters.all) for (const n of e.nodes) if (n.type === 'jewel' && n.socketId !== undefined && String(n.socketId) === String(id)) return { n, hit: { e, n }, on: !!(e.live && e.alloc.has(n.index)) };
-    return null;
-  }
-  function drawJewelRadii(px) {
-    if (!F('jewelBox')) return;
-    const data = T().data, items = ((S().build || {}).socketItems) || {};
-    const list = [];
-    for (const [id, text] of Object.entries(items)) {
-      const sr = socketRef(id);
-      if (!sr || !sr.on || sr.hit) continue;   // radius effects never apply in cluster jewel sockets (game rule; PoB too)
-      if (radiusPreview && String(radiusPreview.id) === String(id)) continue;
-      const r = jewelRadius(text); if (r) list.push([sr.n, r, false]);
-    }
-    if (radiusPreview) { const r = jewelRadius(radiusPreview.text), sr = socketRef(radiusPreview.id); if (r && sr && !sr.hit) list.push([sr.n, r, true]); }
-    for (const [n, [inner, outer, rgb], preview] of list) {
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, outer, 0, Math.PI * 2);
-      if (inner) ctx.arc(n.x, n.y, inner, 0, Math.PI * 2, true);
-      ctx.fillStyle = `rgba(${rgb},${preview ? 0.16 : 0.09})`;
-      ctx.fill('evenodd');
-      ctx.lineWidth = Math.max(6, 2 * px);
-      ctx.strokeStyle = `rgba(${rgb},${preview ? 0.95 : 0.7})`;
-      if (preview) ctx.setLineDash([24 * px, 12 * px]);
-      ctx.beginPath(); ctx.arc(n.x, n.y, outer, 0, Math.PI * 2); ctx.stroke();
-      if (inner) { ctx.beginPath(); ctx.arc(n.x, n.y, inner, 0, Math.PI * 2); ctx.stroke(); }
-      ctx.setLineDash([]);
-    }
-  }
-
-  // Jewel pictures in their sockets (GGG's item art, like the Items slots).
-  const artImgs = new Map();
-  function artImage(url) {
-    let e = artImgs.get(url);
-    if (!e) {
-      e = { img: new Image(), ok: false };
-      e.img.referrerPolicy = 'no-referrer';
-      e.img.onload = () => { e.ok = true; dirty = true; };
-      e.img.src = url;
-      artImgs.set(url, e);
-    }
-    return e.ok ? e.img : null;
-  }
-  // onClusters: draw the ones in cluster jewel sockets (after the clusters)
-  function drawJewelArt(px, onClusters) {
-    if (!F('jewelBox') || !window.BuildPanel) return;
-    const data = T().data, items = ((S().build || {}).socketItems) || {};
-    for (const id of Object.keys(items)) {
-      const sr = socketRef(id);
-      if (!sr || !!sr.hit !== !!onClusters) continue;
-      const n = sr.n;
-      const r = sr.hit ? Math.max(clusterNodeRadius(n), 2.5 * px) : radiusOf(data, n);
-      if (r * view.scale < 5) continue;   // too small to see
-      const it = BuildPanel.socketItem(id);
-      const img = it && it.art && artImage(it.art);
-      if (!img) continue;
-      const s = r * 1.25, w = img.naturalWidth || 1, h = img.naturalHeight || 1, k = s / Math.max(w, h);
-      ctx.globalAlpha = sr.on ? 1 : 0.55;
-      ctx.drawImage(img, n.x - w * k / 2, n.y - h * k / 2, w * k, h * k);
-      ctx.globalAlpha = 1;
-    }
-  }
   function draw() {
     const { data, edgeGeo } = T();
     const dpr = window.devicePixelRatio || 1;
@@ -491,8 +345,7 @@
 
     // ascendancy bubbles: the chosen ascendancy's art, its edges
     if (F('classes')) drawAscendancyBackdrops(px);
-    drawJewelRadii(px);
-    drawTimelessPreview(px);
+    hook('drawBackdrop', px);
     // edges
     const drawEdges = (alloc) => {
       ctx.beginPath();
@@ -520,18 +373,7 @@
     ctx.strokeStyle = '#e0b45c';
     ctx.lineWidth = Math.max(18, 3 * px);
     drawEdges(true);
-    // weapon set paths in their set's colour
-    for (const ws of wsetOf.size ? [1, 2] : []) {
-      ctx.beginPath();
-      for (const e of edgeGeo) {
-        if (!allocatedEdges.has(e.a * 100000 + e.b) || (wsetOf.get(e.a) || wsetOf.get(e.b)) !== ws) continue;
-        const A = data.nodes[e.a], B = data.nodes[e.b];
-        ctx.moveTo(A.x, A.y);
-        if (e.arc) ctx.arc(e.cx, e.cy, e.r, e.a1, e.a2, e.a2 < e.a1); else ctx.lineTo(B.x, B.y);
-      }
-      ctx.strokeStyle = WSET_COLOR[ws];
-      ctx.stroke();
-    }
+    hook('drawPaths', edgeGeo, data);
     if (F('classes')) {
       for (const on of [false, true]) {
         ctx.beginPath();
@@ -566,22 +408,12 @@
     const avoid = new Set(st.avoid.map(idxOf));
     const matches = new Set(searchMatches);
     const root = rootIndex();
-    const hl = new Set(F('mechanics') ? (st.highlight || []) : []);
-    // glow behind nodes of highlighted mechanics
-    if (hl.size) {
-      for (let i = 0; i < data.nodes.length; i++) {
-        const n = data.nodes[i];
-        if (n.m === undefined || !hl.has(n.m) || !visible(n)) continue;
-        const r = Math.max(radiusOf(data, n), 2.5 * px) + Math.max(45, 7 * px);
-        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = mechColor(n.m).replace('hsl', 'hsla').replace(')', ', 0.35)');
-        ctx.fill();
-      }
-    }
+    // game modules draw under the nodes (atlas: highlighted groups' glow)
+    hook('drawBeforeNodes', px, visible);
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
       if (!visible(n) || !nodeShown(n)) continue;
-      const dim = hl.size && n.type !== 'start' && !hl.has(n.m) && !allocated.has(i);
+      const dim = first('dim', n, i);   // atlas: outside the highlighted groups
       ctx.globalAlpha = dim ? 0.25 : 1;
       const r = Math.max(radiusOf(data, n), (n.type === 'normal' ? 1.5 : 2.5) * px);
       const isAlloc = allocated.has(i) || i === root;
@@ -606,10 +438,11 @@
       ctx.stroke();
       decorate(i, n, r);
     }
-    drawJewelArt(px);
+    hook('drawAfterNodes', px);
     function decorate(i, n, r) {
-      if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), wsetOf.has(i) ? WSET_COLOR[wsetOf.get(i)] : '#ff8a3d', Math.max(14, 2.5 * px));
-      else if (wsetOf.has(i)) ring(n.x, n.y, r + Math.max(10, 2 * px), WSET_COLOR[wsetOf.get(i)], Math.max(8, 1.5 * px));
+      const pc = first('pathColor', i);
+      if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), pc || '#ff8a3d', Math.max(14, 2.5 * px));
+      else if (pc) ring(n.x, n.y, r + Math.max(10, 2 * px), pc, Math.max(8, 1.5 * px));
       if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), searchClose.has(i) ? '#ffb02d' : '#ff2d2d', Math.max(16, 3 * px)); }
       if (i === hover) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
       if (avoid.has(i)) {
@@ -627,9 +460,8 @@
       for (const i of altOffer.origNodes) if (!allocated.has(i)) { const n = data.nodes[i]; ring(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px) + Math.max(14, 2.5 * px), '#e5534b', Math.max(14, 2.5 * px)); }
       for (const i of allocated) if (!altOffer.origNodes.has(i) && i !== root) { const n = data.nodes[i]; ring(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px) + Math.max(14, 2.5 * px), '#6fd46f', Math.max(14, 2.5 * px)); }
     }
-    // cluster jewel expansions
-    drawClusters(px);
-    drawJewelArt(px, true);
+    // game modules draw over the tree (PoE1: cluster jewel expansions)
+    hook('drawOver', px);
     ctx.globalAlpha = 1;
     // nodes giving the stat clicked in Stat totals: taken ones get a glow and a
     // solid ring, the rest of the tree a dashed ring in the same colour
@@ -648,7 +480,7 @@
         }
       };
       for (const [i, notChosen] of sh.tree) { const n = data.nodes[i]; mark(n.x, n.y, Math.max(radiusOf(data, n), 2.5 * px), allocated.has(i) && !notChosen); }
-      for (const [e, n] of sh.cl) mark(n.x, n.y, Math.max(clusterNodeRadius(n), 2.5 * px), e.live && e.alloc.has(n.index));
+      for (const x of sh.extra) mark(x.n.x, x.n.y, Math.max(x.r, 2.5 * px), x.taken);
     }
 
     // labels (screen space)
@@ -707,282 +539,13 @@
       ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.stroke();
     }
   }
-  // ---------- cluster jewels ----------
-  // S().jewels says what sits in each cluster-capable socket; the expansion
-  // (nodes on the ring) is rebuilt from it whenever it changes.
-  const NO_CLUSTERS = { list: [], all: [], byId: new Map() };
-  let clusters = NO_CLUSTERS;
-  let hoverC = null;   // hovered cluster node id
-  function refreshClusters() {
-    clusters = F('clusters') && T().data.cluster
-      ? ClusterLib.allocate(ClusterLib.expandAll(T().data, S().jewels || {})) : NO_CLUSTERS;
-    // an expansion is live when its socket is allocated
-    const mark = (e, live) => {
-      e.live = live;
-      for (const c of e.children) mark(c, live && e.alloc.has(c.parentNode.index));
-    };
-    for (const e of clusters.list) mark(e, allocated.has(idxOf(e.socketId)));
-  }
-  const clusterCost = () => clusters.list.reduce((a, e) => a + (e.live ? e.cost : 0), 0);
-  const typeName = j => { if (j.keystone) return ' ' + j.keystone; const t = j.skill && DATA.passive.cluster ? ClusterLib.typeOf(DATA.passive, j.kind, j.skill) : null; return t ? ' ' + t.name : ''; };
-  const jewelSummary = j => !j ? 'Nothing chosen yet' : j.kind === 'regular' ? 'Regular jewel'
-    : `${j.label ? j.label + ': ' : ''}${j.kind[0].toUpperCase() + j.kind.slice(1)}${typeName(j)} cluster, ${j.passives} passives` +
-      ` (${j.notables} notable${j.notables === 1 ? '' : 's'}, ${j.sockets} socket${j.sockets === 1 ? '' : 's'}, ${Math.max(0, j.passives - j.notables - j.sockets)} small)`;
-  function clusterNodeRadius(n) { return n.type === 'keystone' ? 62 : n.type === 'notable' ? 44 : n.type === 'jewel' ? 36 : 26; }
-
-  function drawClusters(px) {
-    if (!clusters.all.length) return;
-    const { data } = T();
-    const lineFor = (on, live) => {
-      ctx.strokeStyle = on ? '#e0b45c' : live ? '#323844' : 'rgba(50,56,68,.5)';
-      ctx.lineWidth = on ? Math.max(18, 3 * px) : Math.max(10, 1.5 * px);
-    };
-    for (const e of clusters.all) {
-      const on = e.live;
-      // link from the socket to the entrance
-      const sock = e.parentNode || data.nodes[idxOf(e.socketId)];
-      const first = e.nodes[0];
-      if (sock && first) {
-        lineFor(on && e.alloc.has(first.index), on);
-        ctx.beginPath(); ctx.moveTo(sock.x, sock.y); ctx.lineTo(first.x, first.y); ctx.stroke();
-      }
-      for (const [a, b] of ClusterLib.edgesOf(e)) {
-        const g = ClusterLib.arcOf(e, a, b);
-        lineFor(on && e.alloc.has(a.index) && e.alloc.has(b.index), on);
-        ctx.beginPath(); ctx.arc(g.cx, g.cy, g.r, g.a1, g.a2, g.a2 < g.a1); ctx.stroke();
-      }
-    }
-    for (const e of clusters.all) {
-      const targets = new Set(e.jewel.targets || []);
-      for (const n of e.nodes) {
-        const r = Math.max(clusterNodeRadius(n), 2.5 * px);
-        const isAlloc = e.live && e.alloc.has(n.index);
-        ctx.globalAlpha = e.live ? 1 : 0.55;
-        // real art for typed jewels (enchant icon, named notables), plain shapes otherwise
-        const art = n.ic !== undefined && radiusOf(data, n) * view.scale >= 3.5 && drawSprites(data, n, isAlloc);
-        if (!art) {
-          ctx.beginPath();
-          if (n.type === 'jewel') ctx.rect(n.x - r * 0.8, n.y - r * 0.8, r * 1.6, r * 1.6);
-          else ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = isAlloc ? '#e0b45c' : '#1d2129';
-          ctx.fill();
-          ctx.lineWidth = Math.max(n.type === 'normal' ? 6 : 10, 1 * px);
-          ctx.strokeStyle = isAlloc ? '#fff3cf' : TYPE_COLOR[n.type] || '#8b919d';
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-        if (targets.has(n.index)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
-        if (n.id === hoverC) ring(n.x, n.y, r + Math.max(10, 2 * px), '#ffffff', Math.max(8, 1.5 * px));
-      }
-    }
-  }
-  function clusterAt(sx, sy) {
-    if (!clusters.all.length) return null;
-    const [wx, wy] = toWorld(sx, sy);
-    let best = null, bestD = Infinity;
-    for (const e of clusters.all) for (const n of e.nodes) {
-      const r = Math.max(clusterNodeRadius(n), 6 / view.scale) * 1.15;
-      const d = (n.x - wx) ** 2 + (n.y - wy) ** 2;
-      if (d < r * r && d < bestD) { bestD = d; best = { e, n }; }
-    }
-    return best;
-  }
-  // Removes a socket's jewel and every jewel nested inside it.
-  function dropJewel(socketId) {
-    const jw = S().jewels;
-    if (!jw || !jw[socketId]) return;
-    const e = clusters.all.find(x => x.socketId === socketId);
-    const kids = e ? e.nodes.filter(n => n.socketId !== undefined).map(n => n.socketId) : [];
-    delete jw[socketId];
-    for (const k of kids) dropJewel(k);
-  }
-  function toggleClusterNode(hit) {
-    const { e, n } = hit;
-    const j = S().jewels[e.socketId];
-    const t = j.targets || (j.targets = []);
-    const at = t.indexOf(n.index);
-    // a socket that's already taken: open its box (it has Remove socket)
-    if (at >= 0 && n.type === 'jewel' && n.socketId !== undefined && !hit.remove && window.BuildPanel) { openJewelBox(n.socketId); return; }
-    pushHistory();
-    if (at >= 0) {
-      t.splice(at, 1);
-      if (n.socketId !== undefined) dropJewel(n.socketId);
-      save(); recompute();
-    } else {
-      t.push(n.index);
-      save(); recompute();
-      if (n.type === 'jewel' && n.socketId !== undefined) openJewelDialog(n.socketId, true);
-    }
-  }
-  function clusterTooltip(hit, sx, sy) {
-    const tip = $('tooltip');
-    const { e, n } = hit;
-    const esc = x => String(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-    let html = `<div class="tname">${esc(n.name)}</div><div class="ttype">${esc(jewelSummary(e.jewel))}</div>`;
-    for (const line of n.sd || []) html += `<div class="tstat">${esc(line)}</div>`;
-    for (const line of n.rem || []) html += `<div class="trem">${esc(line)}</div>`;
-    if (n.type === 'notable' && !n.sd) {
-      const names = e.jewel.notableNames && e.jewel.notableNames.length ? e.jewel.notableNames : null;
-      html += `<div class="trem">${names ? 'One of: ' + esc(names.join(', ')) : 'Pick its notables in the jewel dialog (click the socket)'}</div>`;
-    }
-    if (n.type === 'jewel') {
-      const cj = (S().jewels || {})[n.socketId], it = (!cj || cj.kind === 'regular') && window.BuildPanel && BuildPanel.socketItem(n.socketId);
-      html += `<div class="trem">${esc(it ? it.name : jewelSummary(cj))}</div>`;
-    }
-    const isT = (e.jewel.targets || []).includes(n.index);
-    html += `<div class="tstate">${isT ? (n.type === 'jewel' && window.BuildPanel ? 'Target (click for its jewel)' : 'Target (click to remove)') : e.live && e.alloc.has(n.index) ? 'On path (click to target)' : 'Click to target'}</div>`;
-    tip.innerHTML = html;
-    tip.hidden = false;
-    const rr = canvas.getBoundingClientRect();
-    tip.style.left = Math.min(sx + 18, rr.width - tip.offsetWidth - 8) + 'px';
-    tip.style.top = (sy + 18 + tip.offsetHeight > rr.height ? sy - tip.offsetHeight - 12 : sy + 18) + 'px';
-  }
-
-  // "What goes in this socket?" dialog
-  let jewelDialogSocket = null;
-  let jewelDialogPicked = () => [];
   const escHtml = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  function openJewelDialog(socketId, fresh) {
-    const data = T().data;
-    const kinds = ClusterLib.allowedKinds(data, socketId);
-    const cur = (S().jewels || {})[socketId];
-    jewelDialogSocket = socketId;
-    const sock = data.cluster.sockets[socketId];
-    $('jwTitle').textContent = `What goes in this ${['small', 'medium', 'large'][sock.size]} jewel socket?`;
-    const box = $('jwKinds');
-    box.innerHTML = '';
-    for (const k of kinds) {
-      const lab = document.createElement('label');
-      lab.innerHTML = `<input type="radio" name="jwKind" value="${k}"> ${k === 'regular' ? 'A regular jewel (no expansion)' : k[0].toUpperCase() + k.slice(1) + ' cluster jewel'}`;
-      box.appendChild(lab);
-    }
-    const pick = cur && kinds.includes(cur.kind) ? cur.kind : kinds[kinds.length - 1];
-    box.querySelector(`input[value="${pick}"]`).checked = true;
-    let chosen = new Set();
-    const N = data.cluster.notables || {};
-    const fill = (k, from) => {
-      if (k === 'regular') { $('jwNums').hidden = true; return; }
-      $('jwNums').hidden = false;
-      const L = ClusterLib.limits(data, k), D = ClusterLib.DEFAULTS[k];
-      const src = from && from.kind === k ? from : D;
-      Object.assign($('jwPassives'), { min: L.min, max: L.max, value: src.passives });
-      Object.assign($('jwSockets'), { min: 0, max: L.maxSockets, value: src.sockets });
-      Object.assign($('jwNotables'), { min: 0, max: L.maxNotables, value: src.notables });
-      $('jwPassRange').textContent = `(${L.min}-${L.max})`;
-      const sel = $('jwType');
-      const KS = data.cluster.keystones || {};
-      sel.innerHTML = '<option value="">Not set</option>' + ClusterLib.typesOf(data, k)
-        .map(t => `<option value="${t.tag}">${escHtml(t.name)}</option>`).join('') +
-        (k === 'small' ? '<optgroup label="Unique: adds a keystone">' + Object.keys(KS).sort()
-          .map(n => `<option value="ks:${escHtml(n)}">${escHtml(n)}</option>`).join('') + '</optgroup>' : '');
-      sel.value = src.keystone && KS[src.keystone] ? 'ks:' + src.keystone : src.skill && ClusterLib.typeOf(data, k, src.skill) ? src.skill : '';
-      chosen = new Set((src.notableNames || []).filter(n => N[n]));
-      $('jwNotableFilter').value = '';
-      showType(); listNotables(); updateSmall();
-    };
-    const showType = () => {
-      const v = $('jwType').value;
-      const ks = v.startsWith('ks:') ? (data.cluster.keystones || {})[v.slice(3)] : null;
-      for (const el of $('jwNums').querySelectorAll('label:not(:first-child), #jwSmall, .jwPick')) el.hidden = !!ks;
-      const t = ClusterLib.typeOf(data, kindNow(), v);
-      $('jwTypeStats').textContent = ks ? 'One keystone and nothing else: ' + ks.sd.join(' / ')
-        : t ? 'Small passives: ' + t.sd.join(', ') : 'Small passives show as generic until you pick a type.';
-      $('jwSave').disabled = ks ? false : $('jwSave').disabled;
-    };
-    const kindNow = () => box.querySelector('input:checked').value;
-    // the type's notables first (others greyed, for legacy or odd items), chosen ones on top
-    const listNotables = () => {
-      const k = kindNow(), tag = $('jwType').value;
-      if (tag.startsWith('ks:')) return;
-      const pool = new Set(tag ? ClusterLib.notablesFor(data, k, tag) : []);
-      const f = $('jwNotableFilter').value.trim().toLowerCase();
-      const all = Object.keys(N).filter(n => !f || n.toLowerCase().includes(f) || N[n].sd.some(x => x.toLowerCase().includes(f)));
-      const rank = n => chosen.has(n) ? 0 : pool.has(n) ? 1 : 2;
-      const list = all.filter(n => chosen.has(n) || pool.has(n) || f || !tag).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-      $('jwNotableList').innerHTML = list.map(n => `<label class="${tag && !pool.has(n) && !chosen.has(n) ? 'jwOff' : ''}"><input type="checkbox" value="${escHtml(n)}"${chosen.has(n) ? ' checked' : ''}>` +
-        `<span>${escHtml(n)}<div class="jwStat">${escHtml(N[n].sd.join(' / '))}</div></span></label>`).join('') ||
-        '<div class="muted small">No notables match.</div>';
-      $('jwPickCount').textContent = `(${chosen.size} picked${tag ? '' : ', pick a type to narrow the list'})`;
-    };
-    $('jwNotableList').onchange = ev => {
-      const name = ev.target.value;
-      const max = +$('jwNotables').max;
-      if (ev.target.checked) {
-        if (chosen.size >= max) { ev.target.checked = false; toast(`A ${kindNow()} cluster has at most ${max} notables`); return; }
-        chosen.add(name);
-      } else chosen.delete(name);
-      if (+$('jwNotables').value < chosen.size) $('jwNotables').value = chosen.size;
-      listNotables(); updateSmall();
-    };
-    $('jwNotableFilter').oninput = listNotables;
-    $('jwType').onchange = () => {
-      // notables the new type can't roll are unticked
-      const tag = $('jwType').value;
-      if (tag && !tag.startsWith('ks:')) { const pool = new Set(ClusterLib.notablesFor(data, kindNow(), tag)); for (const n of [...chosen]) if (!pool.has(n)) chosen.delete(n); }
-      showType(); listNotables(); updateSmall();
-    };
-    jewelDialogPicked = () => [...chosen];
-    const updateSmall = () => {
-      const p = +$('jwPassives').value, n = +$('jwNotables').value, k = +$('jwSockets').value;
-      const small = p - n - k;
-      $('jwSmall').textContent = n < chosen.size ? `You picked ${chosen.size} notables: raise Notables or untick some`
-        : small >= 0 ? `${small} small passive${small === 1 ? '' : 's'}` : 'Too many notables and sockets for that many passives';
-      $('jwSave').disabled = !$('jwType').value.startsWith('ks:') && (small < 0 || n < chosen.size);
-    };
-    box.onchange = () => fill(box.querySelector('input:checked').value, null);
-    for (const id of ['jwPassives', 'jwNotables', 'jwSockets']) $(id).oninput = updateSmall;
-    fill(pick, cur);
-    $('jwRemove').hidden = !cur;
-    $('jwDialog').dataset.fresh = fresh ? '1' : '';
-    $('jwDialog').hidden = false;
-  }
-  function closeJewelDialog() { $('jwDialog').hidden = true; jewelDialogSocket = null; }
-  $('jwCancel').onclick = closeJewelDialog;
-  $('jwRemove').onclick = () => {
-    if (jewelDialogSocket === null) return;
-    pushHistory(); dropJewel(jewelDialogSocket); save(); closeJewelDialog(); recompute();
-  };
-  $('jwSave').onclick = () => {
-    const socketId = jewelDialogSocket;
-    if (socketId === null) return;
-    const data = T().data;
-    const kind = $('jwKinds').querySelector('input:checked').value;
-    const st = S();
-    st.jewels = st.jewels || {};
-    const prev = st.jewels[socketId];
-    pushHistory();
-    if (kind === 'regular') { dropJewel(socketId); st.jewels[socketId] = { kind: 'regular' }; }
-    else {
-      const next = ClusterLib.normalise(data, { kind, passives: +$('jwPassives').value, notables: +$('jwNotables').value, sockets: +$('jwSockets').value,
-        skill: $('jwType').value && !$('jwType').value.startsWith('ks:') ? $('jwType').value : undefined,
-        keystone: $('jwType').value.startsWith('ks:') ? $('jwType').value.slice(3) : undefined, notableNames: jewelDialogPicked() });
-      if (!next.skill) delete next.skill;
-      if (!next.notableNames || !next.notableNames.length) delete next.notableNames;
-      const same = prev && prev.kind === next.kind && prev.passives === next.passives && prev.notables === next.notables && prev.sockets === next.sockets && !prev.keystone === !next.keystone;
-      if (same) next.targets = prev.targets || [];
-      else {
-        // new layout: nested jewels no longer fit, start with the notables as targets
-        dropJewel(socketId);
-        const lay = ClusterLib.expandAll(data, Object.assign({}, st.jewels, { [socketId]: next }));
-        const mine = lay.all.find(x => x.socketId === socketId);
-        next.targets = mine ? mine.nodes.filter(n => n.type === 'notable').map(n => n.index) : [];
-        if (!next.targets.length && mine && mine.nodes.length) next.targets = [mine.nodes[mine.nodes.length - 1].index];
-      }
-      if (prev && prev.label && same) next.label = prev.label;
-      st.jewels[socketId] = next;
-    }
-    // the socket itself has to be on the path
-    const sock = data.cluster.sockets[socketId];
-    if (sock.parent === undefined && !st.targets.includes(socketId)) st.targets.push(socketId);
-    save(); closeJewelDialog(); recompute();
-    if (kind === 'regular') openJewelBox(socketId);
-  };
   function ring(x, y, r, color, w) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
   }
   function frame() {
-    if (dirty) { dirty = false; draw(); placeJewelBox(); placeChoiceBox(); }
+    if (dirty) { dirty = false; draw(); for (const m of modules) if (m.frame) m.frame(m.kinds.includes(state.kind)); placeChoiceBox(); }
     requestAnimationFrame(frame);
   }
 
@@ -997,7 +560,7 @@
     // The single-file HTML build embeds the worker source instead of loading worker.js.
     worker = window.WORKER_SOURCE
       ? new Worker(URL.createObjectURL(new Blob([window.WORKER_SOURCE], { type: 'text/javascript' })))
-      : new Worker('worker.js');
+      : new Worker('core/worker.js');
     for (const kind of KINDS) worker.postMessage({ type: 'data', kind, data: DATA[kind] });
     worker.onmessage = e => {
       if (e.data.id === solveId) applyResult(e.data.res);
@@ -1008,18 +571,18 @@
 
   function recompute() {
     updateCopyLabel();
-    applyOverrides();
+    hook('beforeSolve');
     const st = S();
     const root = rootIndex();
-    refreshClusters();
-    // a socket whose cluster jewel has targets must be on the path
     // st.fixed: an imported tree kept as it was (every node required)
-    const targets = [...new Set([...st.targets, ...(st.fixed || []), ...clusters.list.filter(e => e.need).map(e => e.socketId)])]
+    // extraTargets: nodes a game module needs on the path (PoE1: sockets of cluster jewels with targets)
+    const extra = [];
+    hook('extraTargets', extra);
+    const targets = [...new Set([...st.targets, ...(st.fixed || []), ...extra])]
       .map(idxOf).filter(i => i !== undefined && !isAsc(T().data.nodes[i]));
     solveAscendancies();
     const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
-    // passives an ascendancy hasn't unlocked can't be walked through
-    T().data.nodes.forEach((n, i) => { if (n.uc && st.ascendancy !== n.uc.a) avoid.push(i); });
+    hook('avoid', avoid);
     solveId++;
     $('solverStatus').textContent = 'Finding the cheapest path...';
     if (worker) {
@@ -1035,10 +598,10 @@
 
   function applyResult(res) {
     result = res;
-    weaponSets();
+    hook('afterSolve');
     allocated = new Set(res.nodes);
     for (const i of ascAllocated) allocated.add(i);
-    refreshClusters();
+    hook('afterAlloc');
     const key = (a, b) => Math.min(a, b) * 100000 + Math.max(a, b);
     allocatedEdges = new Set();
     for (const [a, b] of res.edges) {
@@ -1062,9 +625,9 @@
       pendingImport = null;
       const from = p.pob ? `the Path of Building build${p.pob.title ? ' "' + p.pob.title + '"' : ''}` : 'the link';
       const skippedWhat = 'unknown nodes';
-      const orig = res.cost + clusterCost();
+      const orig = res.cost + extraCost();
       toast(`Imported ${from} as it is: ${orig} points` +
-        (p.clusters ? ` (${clusterCost()} in ${p.clusters} cluster jewel${p.clusters > 1 ? 's' : ''})` : '') +
+        (p.clusters ? ` (${extraCost()} in ${p.clusters} cluster jewel${p.clusters > 1 ? 's' : ''})` : '') +
         (p.skipped > 0 ? `. ${p.skipped} ${skippedWhat} skipped.` : '.') +
         (p.pob && p.pob.specCount > 1 ? ` Used its active tree (${p.pob.specCount} in the build).` : '') +
         ' Checking for a cheaper way to link it…', 6000);
@@ -1084,14 +647,15 @@
     const root = rootIndex();
     const data = T().data;
     const jewels = altJewels || st.jewels || {};
-    const exp = kind === 'passive' && data.cluster ? ClusterLib.allocate(ClusterLib.expandAll(data, jewels)) : NO_CLUSTERS;
-    const ids = [...new Set([...st.targets, ...exp.list.filter(e => e.need).map(e => e.socketId)])];
+    // what a game module keeps (PoE1: every allocated cluster jewel node)
+    const ex = first('altExtra', jewels) || { targets: [], cost: 0 };
+    const ids = [...new Set([...st.targets, ...ex.targets])];
     const targets = ids.map(idxOf).filter(i => i !== undefined && !isAsc(data.nodes[i]));
     const avoid = st.avoid.map(idxOf).filter(i => i !== undefined);
     const done = res => {
       altSolve = null;
       if (state.kind !== kind || !S().fixed) return;   // the user moved on
-      const altCost = res.cost + exp.list.reduce((a, e) => a + e.cost, 0);
+      const altCost = res.cost + ex.cost;
       const saved = origCost - altCost;
       if (saved <= 0) { toast(`The imported tree is already as cheap as it gets (${origCost} points).`, 5000); return; }
       altOffer = { saved, origCost, altCost, kind, original: JSON.stringify(S()), origNodes: new Set(result.nodes),
@@ -1143,24 +707,11 @@
     const data = T().data;
     const st = S();
     const steps = PlanSteps.buildSteps(data, result, rootIndex(), st.targets.filter(id => { const i = idxOf(id); return i !== undefined && !isAsc(data.nodes[i]); }), st.choices);
-    // cluster jewel nodes: their steps follow the step that reaches the socket
+    // nodes a game module adds (PoE1 cluster jewel nodes and their steps)
     const extra = [], clusterEdges = [];
-    for (const e of clusters.list) {
-      if (!e.live || !e.need) continue;
-      const at = steps.findIndex(s => s.nodes.includes(e.socketId));
-      steps.splice(at < 0 ? steps.length : at + 1, 0, ...ClusterLib.stepsOf(e, e.socketId));
-    }
-    for (const e of clusters.all) {
-      if (!e.live || !e.need) continue;
-      for (const n of e.nodes) if (e.alloc.has(n.index)) extra.push({ id: n.id, x: n.x, y: n.y, type: n.type, name: n.name });
-      const sock = e.parentNode ? e.parentNode.id : e.socketId;
-      if (e.alloc.has(e.nodes[0].index)) clusterEdges.push({ a: sock, b: e.nodes[0].id });
-      for (const [a, b] of ClusterLib.edgesOf(e)) {
-        if (e.alloc.has(a.index) && e.alloc.has(b.index)) clusterEdges.push({ a: a.id, b: b.id, arc: ClusterLib.arcOf(e, a, b) });
-      }
-    }
+    hook('overlayPlan', steps, extra, clusterEdges);
     overlay.sendPlan({
-      kind: state.kind, total: result.cost + clusterCost(), steps, extra, clusterEdges,
+      kind: state.kind, total: result.cost + extraCost(), steps, extra, clusterEdges,
       root: data.nodes[rootIndex()].id,
       edges: result.edges.map(([a, b]) => [data.nodes[a].id, data.nodes[b].id]),
       className: F('classes') ? data.classes[st.classIndex] : '',
@@ -1331,7 +882,6 @@
   // ---------- panel ----------
   function nodeColor(n) { return TYPE_COLOR[n.type]; }
 
-  const isInside = (x, e) => { for (let p = x.parentNode && clusters.all.find(y => y.nodes.includes(x.parentNode)); p; p = p.parentNode && clusters.all.find(y => y.nodes.includes(p.parentNode))) if (p === e) return true; return false; };
   function renderPanel() {
     const { data } = T();
     const st = S();
@@ -1346,26 +896,13 @@
     $('version').textContent = Games.TREES[state.kind].versionText(data.version);
     $('classRow').hidden = !F('classes');
     $('wipeAll').hidden = !F('classes');
-    $('attrRow').hidden = !F('attributes');
-    $('wsetRow').hidden = !F('weaponSets');
 
-    // PoE2: weapon set nodes come from their own points; some ascendancy nodes grant points
-    let inSet = [0, 0, 0];
-    for (const v of wsetOf.values()) inSet[v]++;
-    const granted = [...allocated].reduce((t, i) => t + (data.nodes[i].gp || 0), 0);
-    const used = result.cost + clusterCost() - inSet[1] - inSet[2];
-    const total = data.points + granted;
-    if (F('weaponSets')) {
-      const sp = data.weaponSetPoints;
-      $('wsetPoints').innerHTML = [1, 2].map(k => `<span class="${inSet[k] > sp ? 'over' : ''}" style="color:${WSET_COLOR[k]}">${WSET_NAME[k]}: ${inSet[k]} / ${sp}</span>`).join(' &middot; ');
-      for (const k of [0, 1, 2]) $('wsetMode' + k).classList.toggle('active', wsetMode === k);
-    }
-    if (F('attributes')) {
-      $('attrDefault').value = attrDefault();
-      const counts = { str: 0, dex: 0, int: 0 };
-      for (const i of allocated) { const n = data.nodes[i]; if (n.attr) counts[attrOf(n)]++; }
-      $('attrCount').textContent = Object.values(counts).some(Boolean) ? Object.entries(counts).filter(([, v]) => v).map(([k, v]) => `${v} ${ATTRS[k]}`).join(', ') : '';
-    }
+    // points: game modules adjust them (PoE2: weapon set points, granted points)
+    const budget = { used: result.cost + extraCost(), total: data.points, ascNote: '' };
+    hook('budget', budget);
+    const { used, total } = budget;
+    // each module shows or hides its own panel rows
+    for (const m of modules) if (m.panel) m.panel(m.kinds.includes(state.kind), budget);
     $('pointsUsed').textContent = used;
     $('pointsTotal').textContent = total;
     const over = used > total;
@@ -1375,7 +912,7 @@
     const hasAsc = F('classes') && (st.ascendancy || st.bloodline);
     $('ascPoints').hidden = !hasAsc;
     if (hasAsc) {
-      $('ascPoints').textContent = `Ascendancy: ${ascPoints} / ${ASC_POINTS} points` + (st.bloodline ? ' (Bloodline nodes share them)' : '') + (granted ? ` · +${granted} passive point${granted > 1 ? 's' : ''} from it` : '');
+      $('ascPoints').textContent = `Ascendancy: ${ascPoints} / ${ASC_POINTS} points` + (st.bloodline ? ' (Bloodline nodes share them)' : '') + budget.ascNote;
       $('ascPoints').classList.toggle('over', ascPoints > ASC_POINTS);
     }
     const tc = st.targets.length;
@@ -1429,28 +966,6 @@
     $('unreachable').hidden = !un.length;
     $('unreachable').textContent = un.length ? `Can't reach: ${un.map(i => data.nodes[i].name).join(', ')} (blocked by avoided nodes).` : '';
 
-    // cluster jewel sockets with something chosen
-    const jw = F('clusters') ? (S().jewels || {}) : {};
-    const outerIds = Object.keys(jw).map(Number).filter(id => idxOf(id) !== undefined);
-    $('clusterSection').hidden = !outerIds.length;
-    $('clusterCount').textContent = outerIds.length ? `(${clusterCost()} points)` : '';
-    const ul = $('clusterList');
-    ul.innerHTML = '';
-    for (const id of outerIds) {
-      const i = idxOf(id);
-      const e = clusters.list.find(x => x.socketId === id);
-      const li = document.createElement('li');
-      li.innerHTML = `<span class="dot" style="background:#9fd17a"></span><span class="name"></span><span class="muted"></span><button class="x" title="Edit">&#9998;</button><button class="x" title="Remove">&times;</button>`;
-      li.querySelector('.name').textContent = jewelSummary(jw[id]);
-      const nested = e ? clusters.all.filter(x => x !== e && x.live !== undefined && isInside(x, e)).map(x => jewelSummary(x.jewel)) : [];
-      li.querySelector('.name').title = [jewelSummary(jw[id]), ...nested.map(t => 'Inside: ' + t)].join('\n');
-      li.querySelector('.muted').textContent = e ? (e.live ? ` ${e.cost} pts` : ' socket not on path') : '';
-      const [edit, del] = li.querySelectorAll('.x');
-      edit.onclick = ev => { ev.stopPropagation(); openJewelDialog(id, false); };
-      del.onclick = ev => { ev.stopPropagation(); pushHistory(); dropJewel(id); save(); recompute(); };
-      li.onclick = () => centerOn(i, 0.12);
-      ul.appendChild(li);
-    }
 
     // avoid
     const al = $('avoidList');
@@ -1467,69 +982,9 @@
       li.onclick = () => centerOn(i, 0.2);
       al.appendChild(li);
     }
-    renderMechanics();
     renderStats();
   }
 
-  function renderMechanics() {
-    $('mechSection').hidden = state.kind !== 'atlas';
-    if (state.kind !== 'atlas') return;
-    const { data } = T();
-    const st = S();
-    st.highlight = st.highlight || [];
-    const total = new Array(mechanics.length).fill(0);
-    const taken = new Array(mechanics.length).fill(0);
-    data.nodes.forEach((n, i) => {
-      if (n.m === undefined || n.type === 'label') return;
-      total[n.m]++;
-      if (allocated.has(i)) taken[n.m]++;
-    });
-    const ul = $('mechList');
-    ul.innerHTML = '';
-    mechanics.forEach((name, m) => {
-      const li = document.createElement('li');
-      const on = st.highlight.includes(m);
-      li.className = on ? 'on' : '';
-      li.innerHTML = `<span class="check"></span><span class="icon"></span><span class="name"></span><span class="count muted"></span>`;
-      li.querySelector('.check').style.borderColor = mechColor(m);
-      if (on) li.querySelector('.check').style.background = mechColor(m);
-      li.querySelector('.icon').setAttribute('style', mechIconStyle(m, 20));
-      li.querySelector('.name').textContent = name;
-      li.querySelector('.count').textContent = `${taken[m]}/${total[m]}`;
-      li.title = 'Highlight ' + name + ' on the tree';
-      li.onclick = () => setGroups(st.highlight.includes(m) ? st.highlight.filter(x => x !== m) : [...st.highlight, m]);
-      ul.appendChild(li);
-    });
-    $('mechCount').textContent = st.highlight.length ? `(${st.highlight.length} on)` : '';
-    $('mechAuto').checked = !!st.autoSelect;
-  }
-
-  // The nodes "Add to selection" picks for a group: every allocatable node in it.
-  function groupPicks(m) {
-    return DATA.atlas.nodes.filter(n => n.m === m && n.type !== 'label' && n.type !== 'start').map(n => n.id);
-  }
-  // Changes which groups are highlighted. With "Add to selection" on, groups
-  // turned on add their picks to the targets and groups turned off remove them.
-  function setGroups(next) {
-    const st = S();
-    const before = new Set(st.highlight || []);
-    const after = new Set(next);
-    if (st.autoSelect) {
-      pushHistory();
-      for (const m of after) if (!before.has(m)) {
-        for (const id of groupPicks(m)) if (!st.targets.includes(id) && !st.avoid.includes(id)) st.targets.push(id);
-      }
-      for (const m of before) if (!after.has(m)) {
-        const drop = new Set(groupPicks(m));
-        st.targets = st.targets.filter(id => !drop.has(id));
-      }
-    }
-    st.highlight = [...after];
-    save();
-    renderMechanics();
-    dirty = true;
-    if (st.autoSelect) recompute();
-  }
 
   // Sums stat lines that only differ by their numbers, e.g. "10% increased Life" x3 -> "30% increased Life".
   function renderStats() {
@@ -1557,11 +1012,8 @@
         if (c) addAll(c.s); else if (n.type === 'mastery') open++;
       }
     }
-    // cluster jewel nodes with known stats (typed jewels, named notables)
-    for (const e of clusters.all) {
-      if (!e.live) continue;
-      for (const n of e.nodes) if (e.alloc.has(n.index) && n.sd) { if (n.type === 'keystone') keystones.push({ name: n.name, s: n.sd }); else addAll(n.sd); }
-    }
+    // stats from game modules (PoE1: cluster jewel nodes with known stats)
+    hook('statLines', addAll, keystones);
     const fmt = v => Number.isInteger(v) ? v : +v.toFixed(2);
     const items = [...groups.entries()].map(([key, g]) => {
       let k = 0;
@@ -1577,8 +1029,8 @@
       li.onclick = () => { statKey = statKey === key ? null : key; dirty = true; renderStats(); };
       if (key === statKey) {
         const h = statHits();
-        const all = h.tree.length + h.cl.length;
-        const taken = h.tree.filter(([i, nc]) => allocated.has(i) && !nc).length + h.cl.filter(([e, n]) => e.live && e.alloc.has(n.index)).length;
+        const all = h.tree.length + h.extra.length;
+        const taken = h.tree.filter(([i, nc]) => allocated.has(i) && !nc).length + h.extra.filter(x => x.taken).length;
         const info = document.createElement('div');
         info.className = 'statInfo';
         info.textContent = `${taken} on your path (solid rings), ${all - taken} more on the tree (dashed). Click again to hide.`;
@@ -1603,148 +1055,13 @@
     if (open) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = `${open} mastery effect${open === 1 ? '' : 's'} not chosen yet (pick above)`; ul.appendChild(li); }
   }
 
-  // Every stat line the allocated passive tree gives (passives, chosen mastery
-  // effects, ascendancy nodes, cluster jewel nodes), plus notables that items
-  // anoint. Each {line, src}.
-  // Jewels that change passives in their radius, by socket node id ->
-  // item text: timeless jewels swap allocated keystones for their
-  // conqueror's keystone (PoB's LegionPassives); Unnatural Instinct-style
-  // jewels drop allocated small passives and grant unallocated ones.
-  const JEWEL_RADIUS = { small: 960, medium: 1440, large: 1800, 'very large': 2400, massive: 2880 };
-  // Glorious Vanity's Vaal stats, fetched on demand: "seed:nodeId" -> bytes
-  const gvCache = new Map();
-  let gvState = { busy: false, error: null };
-  function gvFetch(seed, ids) {
-    if (gvState.busy || !window.Timeless || !(window.GAME_DATA || {}).timeless) return;
-    gvState = { busy: true, error: null };
-    Timeless.lookup(GAME_DATA.timeless.gv, seed, ids).then(res => {
-      for (const id of ids) gvCache.set(seed + ':' + id, res[id] || []);
-      gvState = { busy: false, error: null };
-    }, e => { gvState = { busy: false, error: e.message || String(e) }; })
-      .then(() => { if (window.BuildPanel) BuildPanel.update(); });
-  }
-  function radiusEffects(data, radiusJewels) {
-    const fx = { drop: new Set(), add: [], swap: new Map(), notes: [] };
-    const TL = (window.GAME_DATA || {}).timeless || { conquerors: {}, keystones: {} };
-    for (const [sid, text] of Object.entries(radiusJewels || {})) {
-      if (!text) continue;
-      const si = data.nodes.findIndex(n => String(n.id) === String(sid));
-      const sock = data.nodes[si];
-      if (!sock || !allocated.has(si)) continue;
-      const rm = text.match(/^Radius:\s*([A-Za-z ]+?)\s*$/mi);
-      const conq = text.match(/in the name of (\w+)/i);
-      const ui = /Grants all bonuses of Unallocated Small Passive Skills in Radius/i.test(text);
-      const dropAlloc = /Allocated Small Passive Skills in Radius grant nothing/i.test(text);
-      const r = JEWEL_RADIUS[(rm ? rm[1] : conq ? 'large' : ui || dropAlloc ? 'small' : '').toLowerCase()];
-      if (!r || !(conq || ui || dropAlloc)) continue;
-      const ks = conq && TL.keystones[TL.conquerors[conq[1].toLowerCase()]];
-      const gvSeed = conq && /Glorious Vanity|Conquered by the Vaal/i.test(text) && TL.gv ? Number((/blood of (\d+)/i.exec(text) || [])[1]) : 0;
-      const gvMissing = [];
-      data.nodes.forEach((n, i) => {
-        if (gvSeed && allocated.has(i) && !n.asc && (n.type === 'normal' || n.type === 'notable') && n.x !== undefined && Math.hypot(n.x - sock.x, n.y - sock.y) <= r) {
-          const b = gvCache.get(gvSeed + ':' + n.id);
-          if (b === undefined) gvMissing.push(n.id);
-          else { const v = Timeless.nodeLines(TL.gv, b, n.type === 'notable'); if (v) fx.swap.set(i, { name: v.name, s: v.sd, why: n.name, kind: 'Glorious Vanity' }); }
-        }
-      });
-      if (gvMissing.length) {
-        if (gvState.error) fx.notes.push({ line: 'Vaal stats on passives in radius (could not download PoB\'s table: ' + gvState.error + ')', src: 'Glorious Vanity' });
-        else { fx.notes.push({ line: 'Vaal stats on passives in radius: downloading PoB\'s lookup table (22 MB, once)...', src: 'Glorious Vanity' }); gvFetch(gvSeed, gvMissing); }
-      }
-      data.nodes.forEach((n, i) => {
-        if (n.asc || n.x === undefined || Math.hypot(n.x - sock.x, n.y - sock.y) > r) return;
-        const on = allocated.has(i);
-        if (ks && on && n.type === 'keystone') fx.swap.set(i, { name: ks.name, s: ks.sd, why: n.name });
-        if (n.type !== 'normal' || !n.s || !n.s.length) return;
-        if (dropAlloc && on) fx.drop.add(i);
-        if (ui && !on) fx.add.push(n);
-      });
-    }
-    return fx;
-  }
-  function treeLines(anoints, radiusJewels) {
-    if (state.kind !== 'passive') return [];
-    const data = T().data, st = S(), root = rootIndex();
-    const out = [];
-    const taken = new Set();
-    const fx = radiusEffects(data, radiusJewels);
-    for (const n of fx.add) for (const l of n.s) out.push({ line: l, src: n.name + ' (from jewel radius)' });
-    for (const x of fx.notes) out.push(x);
-    for (const i of allocated) {
-      if (i === root) continue;
-      const n = data.nodes[i];
-      if (n.type === 'start' || n.type === 'ascStart') continue;
-      taken.add(n.name);
-      if (fx.drop.has(i)) continue;
-      // tattoos replace the node's stats
-      const tat = ((st.build || {}).tattoos || {})[n.id];
-      if (tat) { for (const l of tat.lines) out.push({ line: l, src: tat.name + ' (replaces ' + n.name + ')' }); continue; }
-      const sw = fx.swap.get(i);
-      if (sw) { for (const l of sw.s) out.push({ line: l, src: sw.name + ' (' + (sw.kind || 'timeless jewel') + ', replaces ' + sw.why + ')' }); continue; }
-      for (const l of n.s) out.push({ line: l, src: n.name });
-      if (n.choices) {
-        const c = st.choices[n.id] !== undefined && n.choices.find(c => c.id === st.choices[n.id]);
-        if (c) for (const l of c.s) out.push({ line: l, src: n.name });
-      }
-    }
-    for (const e of clusters.all) {
-      if (!e.live) continue;
-      for (const n of e.nodes) if (e.alloc.has(n.index) && n.sd) for (const l of n.sd) out.push({ line: l, src: n.name || 'Cluster jewel' });
-    }
-    // Forbidden Flesh + Forbidden Flame naming the same ascendancy notable
-    // (and your class) allocate it
-    {
-      const on = new Set(jewelSockets().map(x => String(x.id)));
-      const pick = re => Object.entries(radiusJewels || {}).filter(([id, t]) => on.has(String(id)) && t && re.test(t))
-        .map(([, t]) => ({ name: (/Allocates (.+?) if you have the matching modifier on Forbidden/i.exec(t) || [])[1], cls: (/Requires Class (\w+)/i.exec(t) || [])[1] }));
-      const flesh = pick(/Forbidden Flesh/), flame = pick(/Forbidden Flame/);
-      const cls = data.classes[S().classIndex];
-      for (const a of flesh) if (a.name && (!a.cls || a.cls === cls) && flame.some(b => b.name === a.name && (!b.cls || b.cls === cls)) && !taken.has(a.name)) {
-        const n = data.nodes.find(x => x.asc && x.name === a.name);
-        if (n) { taken.add(n.name); for (const l of n.s) out.push({ line: l, src: n.name + ' (Forbidden Flesh and Flame)' }); }
-      }
-    }
-    for (const name of anoints || []) {
-      if (taken.has(name)) continue;
-      const n = data.nodes.find(x => x.name === name && x.type === 'notable' && !x.asc);
-      if (n) for (const l of n.s) out.push({ line: l, src: name + ' (anointed)' });
-    }
-    return out;
-  }
-  // Allocated plain jewel sockets: [{id, name}]
-  function jewelSockets() {
-    if (state.kind !== 'passive') return [];
-    const data = T().data;
-    const out = [...allocated].map(i => data.nodes[i]).filter(n => n.type === 'jewel').map(n => ({ id: n.id, name: n.name, cluster: !!(data.cluster && data.cluster.sockets[n.id] && (S().jewels || {})[n.id]) }));
-    // sockets on cluster jewels (Voices, large/medium clusters) that are allocated
-    const seen = new Set(out.map(x => String(x.id)));
-    for (const e of clusters.all) {
-      if (!e.live) continue;
-      for (const n of e.nodes) if (n.type === 'jewel' && n.socketId !== undefined && e.alloc.has(n.index) && !seen.has(String(n.socketId))) {
-        seen.add(String(n.socketId));
-        out.push({ id: n.socketId, name: n.name, cluster: !!(S().jewels || {})[n.socketId] });
-      }
-    }
-    return out;
-  }
   // ---------- actions ----------
 
-  // ---------- jewel box: pick a unique jewel right on the tree ----------
-  // Clicking a jewel socket selects it: a small box opens beside it (screen
-  // sized, follows pan and zoom) with the socket's jewel and a unique search.
-  // Clicking a socket that's already in the plan opens the box instead of
-  // removing it; the box has "Remove socket" for that.
-  let jewelBox = null;   // socket id
+  // A click on a node: a game module can take it (PoE1: a jewel socket opens
+  // its jewel box), a node with a choice opens its box, the rest toggle.
   function clickNode(i) {
     const n = T().data.nodes[i], st = S();
-    if (F('jewelBox') && n.type === 'jewel' && window.BuildPanel) {
-      const held = st.targets.includes(n.id) || (st.fixed || []).includes(n.id);
-      if (held) { openJewelBox(n.id); return; }
-      toggleTarget(i);
-      if ($('jwDialog').hidden) openJewelBox(n.id);
-      return;
-    }
-    closeJewelBox();
+    if (first('click', i, n)) return;
     // nodes with a choice (masteries): open the effect list beside it
     if (n.choices && n.choices.length) {
       const held = st.targets.includes(n.id) || (st.fixed || []).includes(n.id) || (allocated.has(i) && st.choices[n.id] !== undefined);
@@ -1779,7 +1096,7 @@
     placeBoxAt($('choiceBox'), n, Math.max(10, radiusOf(T().data, n) * view.scale));
   }
   function openChoiceBox(i) {
-    closeJewelBox();
+    hook('closeBoxes');
     choiceBox = i;
     renderChoiceBox();
     $('choiceBox').hidden = false;
@@ -1823,287 +1140,8 @@
   $('cbClose').onclick = closeChoiceBox;
   $('cbRemove').onclick = () => { const i = choiceBox; closeChoiceBox(); if (i !== null) toggleTarget(i); };
   window.addEventListener('keydown', e => { if (e.key === 'Escape') closeChoiceBox(); });
-  function closeJewelBox() { if (jewelBox === null) return; jewelBox = null; if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; $('jewelBox').hidden = true; }
-  function placeJewelBox() {
-    if (jewelBox === null) return;
-    const box = $('jewelBox'), sr = socketRef(jewelBox), n = sr && sr.n;
-    if (!n || !F('jewelBox')) { closeJewelBox(); return; }
-    const [x, y] = toScreen(n.x, n.y);
-    const r = canvas.getBoundingClientRect();
-    const rad = Math.max(10, 52 * view.scale);   // socket radius on screen
-    const w = box.offsetWidth, gap = 12;
-    let left = x + rad + gap;
-    if (left + w > r.width - 8) left = x - rad - gap - w;    // no room on the right: go left
-    left = Math.max(8, Math.min(left, r.width - w - 8));
-    const top = Math.max(8, Math.min(y - 20, r.height - box.offsetHeight - 8));
-    box.style.left = left + 'px'; box.style.top = top + 'px';
-    box.classList.toggle('onLeft', left < x);
-  }
-  function openJewelBox(id) {
-    const sr = socketRef(id);
-    if (!sr) return;
-    closeChoiceBox();
-    jewelBox = id;
-    const n = sr.n;
-    const box = $('jewelBox');
-    $('jbTitle').textContent = n.name || 'Jewel socket';
-    renderJewelBox();
-    box.hidden = false;
-    $('jbSearch').value = '';
-    $('jbList').hidden = true;
-    placeJewelBox();
-    setTimeout(() => { if (jewelBox === id) $('jbSearch').focus(); }, 0);
-  }
-  function renderJewelBox() {
-    if (jewelBox === null) return;
-    const sr = socketRef(jewelBox);
-    if (!sr) { closeJewelBox(); return; }
-    const n = { id: jewelBox, name: sr.n.name };
-    const cj = (S().jewels || {})[n.id];
-    // the timeless finder works on tree sockets only
-    $('jbTimeless').hidden = !!sr.hit;
-    const cluster = cj && cj.kind !== 'regular';
-    const cur = $('jbCur');
-    $('jbSearchRow').hidden = !!cluster;
-    if (cluster) {
-      cur.innerHTML = `<div class="jbClu">Holds a ${escHtml(jewelSummary(cj))}</div><button id="jbCluEdit" class="link">Change</button>`;
-      $('jbCluEdit').onclick = () => { closeJewelBox(); openJewelDialog(n.id, false); };
-    } else {
-      const it = BuildPanel.socketItem(n.id);
-      cur.innerHTML = it
-        ? `${it.art ? `<img src="${it.art}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="jbName r-${(it.rarity || 'normal').toLowerCase()}">${escHtml(it.name)}</span><button id="jbClear" class="link" title="Take the jewel out">Empty</button>`
-        : '<span class="muted small">Empty socket. Search below, or paste any jewel under Items.</span>';
-      if (sr.hit) cur.insertAdjacentHTML('beforeend', '<div class="muted small" style="flex-basis:100%">Cluster jewel socket: a jewel\'s radius effects (timeless jewels, Thread of Hope etc.) don\'t apply here.</div>');
-      if (it) $('jbClear').onclick = () => { BuildPanel.setSocketItem(n.id, ''); renderJewelBox(); };
-      if (it) cur.title = 'Hover for the jewel\'s mods';
-      cur.onmouseenter = it ? () => { const t = $('jbTip'); t.innerHTML = `<div class="itPreview">${it.html}</div>`; t.hidden = false; } : null;
-      cur.onmouseleave = () => { $('jbTip').hidden = true; };
-    }
-    $('jbTip').hidden = true;
-  }
-  function searchJewelBox() {
-    if (jewelBox === null) return;
-    const q = $('jbSearch').value;
-    const list = BuildPanel.jewelSearch(q);
-    const box = $('jbList');
-    box.hidden = false;
-    const shown = list.slice(0, 60);
-    box.innerHTML = shown.length ? shown.map((u, k) => `<div class="uItem" data-k="${k}">${u.art ? `<img src="${u.art}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="uNoArt"></span>'}<span><b>${escHtml(u.name)}</b><span class="muted small"> ${escHtml(u.base)}</span></span></div>`).join('')
-      + (list.length > shown.length ? `<div class="muted small uEmpty">${list.length - shown.length} more: type more to narrow it down</div>` : '')
-      : '<div class="muted small uEmpty">No unique jewels match</div>';
-    box.querySelectorAll('.uItem').forEach(el => {
-      el.onmousedown = e => e.preventDefault();
-      el.onmouseenter = () => { radiusPreview = { id: jewelBox, text: shown[Number(el.dataset.k)].text(), list: true }; dirty = true; };
-      el.onmouseleave = () => { if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; };
-      el.onclick = () => {
-        radiusPreview = null;
-        const u = shown[Number(el.dataset.k)];
-        BuildPanel.setSocketItem(jewelBox, u.text());
-        $('jbSearch').value = ''; box.hidden = true;
-        renderJewelBox();
-        toast(`${u.name} socketed (Ctrl+Z to undo)`);
-      };
-    });
-  }
-  $('jbSearch').oninput = searchJewelBox;
-  $('jbSearch').onclick = searchJewelBox;   // not on focus: the list would cover the box's buttons when it opens
-  $('jbSearch').onblur = () => setTimeout(() => { $('jbList').hidden = true; if (radiusPreview && radiusPreview.list) { radiusPreview = null; dirty = true; } }, 150);
-  $('jbSearch').onkeydown = e => {
-    if (e.key === 'Escape') { e.stopPropagation(); closeJewelBox(); }
-    if (e.key === 'Enter') { const f = $('jbList').querySelector('.uItem'); if (f) f.click(); }
-    e.stopPropagation();   // typing here mustn't trigger tree hotkeys
-  };
-  $('jbClose').onclick = closeJewelBox;
-  $('jbItems').onclick = () => { const id = jewelBox; closeJewelBox(); BuildPanel.openItemsAt('socket:' + id); };
-  $('jbRemove').onclick = () => { const sr = socketRef(jewelBox); closeJewelBox(); if (!sr) return; if (sr.hit) toggleClusterNode(Object.assign({ remove: true }, sr.hit)); else toggleTarget(sr.i); };
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeJewelBox(); });
-  canvas.addEventListener('mousedown', () => { if (document.activeElement === $('jbSearch')) $('jbSearch').blur(); });
 
 
-  // ---------- timeless jewel finder ----------
-  // Pick a socket, list the stats you want (must-haves and weights), and it
-  // tries every seed and conqueror of every timeless jewel on the passives in
-  // that socket's radius. Hovering a result shows the changes on the tree.
-  const TJ_NAMES = { 1: 'Glorious Vanity', 2: 'Lethal Pride', 3: 'Brutal Restraint', 4: 'Militant Faith', 5: 'Elegant Hubris', 6: 'Heroic Tragedy' };
-  const tj = { sock: null, wishes: [], results: [], preview: null, run: 0, types: new Set([1, 2, 3, 4, 5, 6]) };
-  const TLD = () => (window.GAME_DATA || {}).timeless;
-  function tjConquerors(type) {
-    const u = (window.UNIQUES || []).find(x => x[0] === TJ_NAMES[type]);
-    if (!u) return [];
-    const T = TLD();
-    return u[2].split('\n').filter(l => /^Variant:/.test(l) && !/Pre \d/.test(l)).map((l, k) => {
-      const name = l.replace(/^Variant:\s*/, '').split(' ')[0];
-      const ks = T.keystones[T.conquerors[name.toLowerCase()]];
-      return { name, variant: u[2].split('\n').filter(x => /^Variant:/.test(x)).indexOf(l) + 1, keystone: ks ? { name: ks.name, sd: ks.sd } : null };
-    }).filter(c => c.keystone);
-  }
-  const tjSeedShown = (type, seed) => type === 5 ? seed * 20 : seed;
-  function tjItemText(type, seed, conq) {
-    const u = (window.UNIQUES || []).find(x => x[0] === TJ_NAMES[type]);
-    const c = tjConquerors(type).find(x => x.name === conq) || tjConquerors(type)[0];
-    let t = Calc.uniqueText(u[0], u[2], c ? c.variant : undefined).text;
-    t = t.split('\n').map(l => c && l.includes(c.name) && /\d/.test(l) ? l.replace(/\d+/, tjSeedShown(type, seed)) : l).join('\n');
-    return t;
-  }
-  function tjAdj() {
-    const t = T();
-    if (!t.adjList) { t.adjList = t.data.nodes.map(() => []); for (const [a, b] of t.data.edges) { t.adjList[a].push(b); t.adjList[b].push(a); } }
-    return t.adjList;
-  }
-  function tjScope() {
-    const data = T().data, n = data.nodes[tj.sock];
-    const extra = Math.max(1, Math.min(10, Number($('tjExtra').value) || 1));
-    const inR = new Set();
-    data.nodes.forEach((m, k) => { if (!m.asc && m.x !== undefined && (m.type === 'normal' || m.type === 'notable' || m.type === 'keystone') && Math.hypot(m.x - n.x, m.y - n.y) <= 1800) inR.add(k); });
-    const cost = new Map();
-    for (const k of allocated) cost.set(k, 0);
-    let frontier = [...allocated];
-    for (let d = 1; d <= extra; d++) {
-      const next = [];
-      for (const k of frontier) for (const v of tjAdj()[k] || []) if (!cost.has(v) && !data.nodes[v].asc && data.nodes[v].type !== 'mastery') { cost.set(v, d); next.push(v); }
-      frontier = next;
-    }
-    return [...inR].filter(k => cost.has(k)).map(k => { const m = data.nodes[k]; return { id: m.id, idx: k, type: m.type, name: m.name, sd: m.s || [], cost: cost.get(k) }; });
-  }
-  function openTimelessFinder(i) {
-    tj.sock = i;
-    $('tjPanel').hidden = false;
-    $('tjSock').textContent = '· ' + (T().data.nodes[i].name || 'socket');
-    $('tjTypes').innerHTML = Object.entries(TJ_NAMES).map(([t, nm]) => `<label><input type="checkbox" value="${t}"${tj.types.has(+t) ? ' checked' : ''}> ${escHtml(nm)}</label>`).join('');
-    $('tjTypes').querySelectorAll('input').forEach(b => b.onchange = () => { if (b.checked) tj.types.add(+b.value); else tj.types.delete(+b.value); tjRenderWishes(); });
-    tjRenderScope(); tjRenderWishes();
-    $('tjResults').innerHTML = ''; $('tjStatus').textContent = '';
-    radiusPreview = { id: T().data.nodes[i].id, text: 'Radius: Large' }; dirty = true;
-  }
-  function tjRenderScope() {
-    if (tj.sock === null) return;
-    const sc = tjScope();
-    $('tjScope').textContent = `${sc.length} passives count (${sc.filter(x => x.type === 'notable').length} notables, ${sc.filter(x => x.type === 'keystone').length} keystones)` + (sc.some(x => x.cost) ? `, ${sc.filter(x => x.cost).length} of them not on your path yet` : '');
-  }
-  function tjRenderWishes() {
-    const box = $('tjWishes');
-    box.innerHTML = tj.wishes.length ? '' : '<div class="muted small">Add the stats you want. Mark a must-have to rule out jewels without it; weights rank the rest.</div>';
-    const can = new Set(tjPossible().map(c => c.key));
-    tj.wishes.forEach((w, k) => {
-      const d = document.createElement('div'); d.className = 'tjWishRow';
-      const no = !can.has(w.key);
-      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small" title="Must-have: drop every result that doesn't give this stat"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><label class="small tjWeight" title="Weight: higher = matters more in the ranking (3 counts 3x as much as 1)">weight <select>${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select></label><button class="link" title="Remove">&times;</button>`;
-      d.querySelector('input').onchange = e => { w.must = e.target.checked; };
-      d.querySelector('select').onchange = e => { w.weight = Number(e.target.value); };
-      d.querySelector('button').onclick = () => { tj.wishes.splice(k, 1); tjRenderWishes(); };
-      box.appendChild(d);
-    });
-    if (tj.wishes.length) box.insertAdjacentHTML('beforeend', '<div class="muted small">Weight: higher = matters more (3 counts 3&times; as much as 1). Must: results without that stat are dropped.</div>');
-  }
-  // What the ticked jewels can give on the passives in reach right now
-  // (notables / small / attribute passives / keystones in the scope).
-  let tjCands = null, tjCandsKey = '';
-  const TJ_ATTRS = ['Strength', 'Dexterity', 'Intelligence'];
-  function tjPossible() {
-    const T0 = TLD(); if (!T0 || tj.sock === null) return [];
-    const sc = tjScope(), types = [...tj.types].sort();
-    const has = { notable: sc.some(x => x.type === 'notable'), keystone: sc.some(x => x.type === 'keystone'),
-      attr: sc.some(x => x.type === 'normal' && TJ_ATTRS.includes(x.name)), small: sc.some(x => x.type === 'normal' && !TJ_ATTRS.includes(x.name)) };
-    const key = types.join() + JSON.stringify(has);
-    if (!tjCands || key !== tjCandsKey) {
-      const conquerors = {}; for (const t of types) conquerors[t] = tjConquerors(t);
-      tjCands = Timeless.possibleLines(T0, types, has, conquerors); tjCandsKey = key;
-    }
-    return tjCands;
-  }
-  function tjSuggest() {
-    const T0 = TLD(); if (!T0) return;
-    const cands = tjPossible();
-    const q = $('tjWish').value.trim().toLowerCase();
-    const words = q.split(/\s+/).filter(Boolean);
-    const box = $('tjWishList');
-    const list = cands.filter(c => words.every(w => c.sample.toLowerCase().includes(w)) && !tj.wishes.some(x => x.key === c.key)).slice(0, 50);
-    box.hidden = false;
-    box.innerHTML = list.length ? list.map((c, k) => `<div class="uItem" data-k="${k}"><span>${escHtml(c.sample.replace(/\d+(\.\d+)?/g, '#'))}</span></div>`).join('') : `<div class="muted small uEmpty">${cands.length ? 'No ticked jewel can give that here' : 'Nothing in reach: allocate or plan passives near this socket, or raise the points away'}</div>`;
-    box.querySelectorAll('.uItem').forEach(el => {
-      el.onmousedown = e => e.preventDefault();
-      el.onclick = () => { const c = list[+el.dataset.k]; tj.wishes.push({ key: c.key, sample: c.sample.replace(/\d+(\.\d+)?/g, '#'), weight: 1, must: false }); $('tjWish').value = ''; box.hidden = true; tjRenderWishes(); };
-    });
-  }
-  async function tjRun() {
-    if (tj.sock === null) return;
-    if (!tj.wishes.length) { $('tjStatus').textContent = 'Add at least one stat first.'; return; }
-    const run = ++tj.run;
-    const nodes = tjScope();
-    const types = [...tj.types].sort();
-    if (!types.length) { $('tjStatus').textContent = 'Pick at least one jewel.'; return; }
-    const conquerors = {}; for (const t of types) conquerors[t] = tjConquerors(t);
-    $('tjStatus').textContent = (await Timeless.tablesLocal()) ? 'Loading tables...' : 'Downloading PoB\'s lookup tables (once; kept for next time)...'; $('tjResults').innerHTML = '';
-    try {
-      const res = await Timeless.find(TLD(), { types, nodes, conquerors, wishes: tj.wishes, keep: 60,
-        onProgress: f => { if (run === tj.run) $('tjStatus').textContent = `Searching... ${Math.round(f * 100)}%`; }, cancelled: () => run !== tj.run });
-      if (!res || run !== tj.run) return;
-      tj.results = res.map(r => Object.assign(r, { nodes, conquerorObj: conquerors[r.type].find(c => c.name === r.conqueror) || conquerors[r.type][0] }));
-      $('tjStatus').textContent = res.length ? `Best ${res.length} of every seed tried` : 'No jewel gives any of these stats here.';
-      tjRenderResults();
-    } catch (e) { if (run === tj.run) $('tjStatus').textContent = 'Could not load PoB\'s tables: ' + e.message; }
-  }
-  function tjRenderResults() {
-    const box = $('tjResults');
-    box.innerHTML = '';
-    const top = tj.results.length ? tj.results[0].score || 1 : 1;
-    tj.results.forEach(r => {
-      const d = document.createElement('div'); d.className = 'tjRes' + (r.ok ? '' : ' miss');
-      const tot = tj.wishes.map((w, i) => r.totals[i] ? `${w.sample.replace('#', Math.round(r.totals[i] * 10) / 10)}` : null).filter(Boolean).join(' · ');
-      d.innerHTML = `<div class="top"><span class="nm">${TJ_NAMES[r.type]} ${tjSeedShown(r.type, r.seed)} · ${r.conqueror ? escHtml(r.conqueror) : '<span class="muted">any conqueror</span>'}</span><span class="sc">${r.ok ? '' : 'missing a must-have · '}${Math.round(r.score / top * 100)}%</span></div><div class="tot">${escHtml(tot)}</div>`;
-      d.onmouseenter = () => tjPreview(r);
-      d.onmouseleave = () => { if (!d.classList.contains('open')) tjClearPreview(); };
-      d.onclick = async e => {
-        if (e.target.closest('button')) return;
-        const open = !d.classList.contains('open');
-        box.querySelectorAll('.tjRes.open').forEach(x => { x.classList.remove('open'); const q = x.querySelector('.det'); if (q) q.remove(); });
-        if (!open) return;
-        d.classList.add('open');
-        const ch = await Timeless.changes(TLD(), r.type, r.seed, r.nodes, r.conquerorObj);
-        const keys = new Set(tj.wishes.map(w => w.key));
-        const hitL = l => keys.has(Timeless.keyOf(l));
-        const rel = ch.filter(c => c.sd.some(hitL) || (c.to && keys.has('name:' + c.to)));
-        const det = document.createElement('div'); det.className = 'det';
-        det.innerHTML = (rel.length ? rel.map(c => `<div class="n">${escHtml(c.from)}${c.to !== c.from ? ' → ' + escHtml(c.to) : ''}${(r.nodes.find(x => x.id === c.id) || {}).cost ? ' <span class="muted">(not on your path)</span>' : ''}</div>` + c.sd.map(l => `<div class="l${hitL(l) ? ' hit' : ''}">${escHtml(l)}</div>`).join('')).join('') : '<div class="muted">No passives with your stats.</div>')
-          + `<div class="buttons" style="margin-top:6px"><button class="primary tjSocket">Socket this jewel</button></div>`;
-        det.querySelector('.tjSocket').onclick = () => {
-          BuildPanel.setSocketItem(T().data.nodes[tj.sock].id, tjItemText(r.type, r.seed, r.conqueror));
-          toast(`${TJ_NAMES[r.type]} ${tjSeedShown(r.type, r.seed)} socketed (Ctrl+Z to undo)`);
-        };
-        d.appendChild(det);
-        tjPreview(r);
-      };
-      box.appendChild(d);
-    });
-  }
-  async function tjPreview(r) {
-    const run = tj.run;
-    const ch = await Timeless.changes(TLD(), r.type, r.seed, r.nodes, r.conquerorObj);
-    if (run !== tj.run) return;
-    const keys = new Set(tj.wishes.map(w => w.key));
-    const m = new Map();
-    for (const c of ch) { const i = idxOf(c.id); if (i !== undefined) m.set(i, { to: c.to, sd: c.sd, hit: c.sd.some(l => keys.has(Timeless.keyOf(l))) || keys.has('name:' + c.to) }); }
-    tj.preview = m; dirty = true;
-  }
-  function tjClearPreview() { tj.preview = null; dirty = true; }
-  function closeTimelessFinder() { tj.run++; $('tjPanel').hidden = true; tj.sock = null; tj.preview = null; radiusPreview = null; dirty = true; }
-  $('tjClose').onclick = closeTimelessFinder;
-  $('tjGo').onclick = tjRun;
-  $('tjExtra').oninput = () => { tjRenderScope(); tjRenderWishes(); };
-  $('tjWish').oninput = tjSuggest;
-  $('tjWish').onfocus = tjSuggest;
-  $('tjWish').onblur = () => setTimeout(() => { $('tjWishList').hidden = true; }, 150);
-  $('tjWish').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { const f = $('tjWishList').querySelector('.uItem'); if (f) f.click(); } if (e.key === 'Escape') $('tjWishList').hidden = true; };
-  $('jbTimeless').onclick = () => { const sr = socketRef(jewelBox); closeJewelBox(); if (sr && sr.i !== undefined) openTimelessFinder(sr.i); };
-  function drawTimelessPreview(px) {
-    if (!tj.preview) return;
-    const data = T().data;
-    for (const [i, c] of tj.preview) {
-      const n = data.nodes[i];
-      const r = Math.max(radiusOf(data, n), 2.5 * px) + Math.max(24, 4 * px);
-      ring(n.x, n.y, r, c.hit ? '#3fdc5a' : 'rgba(170,120,255,.55)', c.hit ? Math.max(14, 3 * px) : Math.max(6, 1.5 * px));
-    }
-  }
 
   function toggleTarget(i) {
     const n = T().data.nodes[i];
@@ -2125,32 +1163,21 @@
       if (st.fixed) st.fixed = st.fixed.filter(x => !siblings.includes(x));
     }
     const at = st.targets.indexOf(id);
-    // weapon sets: a click in another set's mode moves the target to that set
-    if (F('weaponSets') && at >= 0 && ((st.wsets || {})[id] || 0) !== wsetMode) {
-      st.wsets = st.wsets || {};
-      if (wsetMode) st.wsets[id] = wsetMode; else delete st.wsets[id];
-      save(); recompute();
-      return;
-    }
-    if (F('weaponSets') && at < 0) {
-      st.wsets = st.wsets || {};
-      if (wsetMode && !isAsc(n)) st.wsets[id] = wsetMode; else delete st.wsets[id];
-    }
+    // a game module can take the click (PoE2: move a target to another weapon set)
+    if (first('toggleTarget', n, at, st)) return;
     if (at >= 0 || (st.fixed && st.fixed.includes(id))) {
       if (at >= 0) st.targets.splice(at, 1);
-      if (st.wsets) delete st.wsets[id];
       delete st.choices[id];
       if (st.fixed) st.fixed = st.fixed.filter(x => x !== id);
-      if (st.jewels && st.jewels[id]) dropJewel(id);
+      hook('targetRemoved', id, st);
     }
     else {
       st.targets.push(id);
       st.avoid = st.avoid.filter(x => x !== id);
     }
     save(); recompute();
-    // a cluster socket: ask what goes in it
-    const cs = F('clusters') && T().data.cluster && T().data.cluster.sockets[id];
-    if (at < 0 && cs && !(st.jewels && st.jewels[id])) openJewelDialog(id, true);
+    // PoE1: a cluster socket asks what goes in it
+    hook('afterToggle', id, at, st);
   }
   function toggleAvoid(i) {
     const n = T().data.nodes[i];
@@ -2290,16 +1317,16 @@
   function buildObject() {
     const st = S();
     const data = T().data;
-    return {
+    const obj = {
       app: 'poe-tree-planner', tree: state.kind, version: data.version,
       class: F('classes') ? data.classes[st.classIndex] : undefined,
       classIndex: st.classIndex, targets: st.targets, avoid: st.avoid, choices: st.choices,
-      allocated: result.nodes.map(i => data.nodes[i].id), points: result.cost + clusterCost(),
+      allocated: result.nodes.map(i => data.nodes[i].id), points: result.cost + extraCost(),
       jewels: st.jewels && Object.keys(st.jewels).length ? st.jewels : undefined,
       ascendancy: st.ascendancy || undefined, bloodline: st.bloodline || undefined, build: st.build || undefined,
-      wsets: st.wsets && Object.keys(st.wsets).length ? st.wsets : undefined,
-      attrs: st.attrs && Object.keys(st.attrs).length ? st.attrs : undefined, attrDefault: st.attrDefault || undefined,
     };
+    hook('saveBuild', obj, st);
+    return obj;
   }
   function loadBuild(obj) {
     if (!obj || obj.app !== 'poe-tree-planner' || !trees[obj.tree]) throw new Error('Not a planner build');
@@ -2313,8 +1340,8 @@
       jewels: obj.jewels && typeof obj.jewels === 'object' ? obj.jewels : {},
       highlight: state[obj.tree].highlight || [], autoSelect: state[obj.tree].autoSelect,
       ascendancy: obj.ascendancy || null, bloodline: obj.bloodline || null, build: obj.build || state[obj.tree].build,
-      wsets: obj.wsets || {}, attrs: obj.attrs || {}, attrDefault: obj.attrDefault || null,
     };
+    hook('loadBuild', obj, state[obj.tree]);
     save();
     $('classSelect').value = S().classIndex;
     renderAscSelects();
@@ -2345,14 +1372,9 @@
       for (const v of graph.adj[i]) if (alloc.has(v) || data.nodes[v].type === 'start') deg++;
       if (['notable', 'keystone', 'gateway', 'mastery', 'jewel'].includes(n.type) || n.choices || deg <= 1) targets.push(n.id);
     }
-    // PoB cluster jewels: rebuilt as expansions with the build's nodes as targets
-    let jewels = {};
-    let nestedSockets = 0;
-    if (kind === 'passive' && data.cluster && link.clusterIds && link.clusterIds.length) {
-      jewels = ClusterLib.fromPob(data, link.ids, link.clusterIds, link.clusterJewels);
-      nestedSockets = link.ids.filter(id => data.cluster.sockets[id] && data.cluster.sockets[id].parent !== undefined).length;
-      for (const sid of Object.keys(jewels).map(Number)) if (tree.byId.has(sid) && !targets.includes(sid)) targets.push(sid);
-    }
+    // PoE1: PoB cluster jewels, rebuilt as expansions with the build's nodes as targets
+    const lj = firstOf(kind, 'linkJewels', link, data, tree, targets) || { jewels: {}, nestedSockets: 0 };
+    const { jewels, nestedSockets } = lj;
     // ascendancy and Bloodline
     let ascendancy = null, bloodline = null;
     if (kind === 'passive') {
@@ -2377,7 +1399,7 @@
     const prev = state[kind];
     state[kind] = {
       ascendancy, bloodline,
-      build: kind === 'passive' ? buildFromLink(link, prev.build) : undefined,
+      build: firstOf(kind, 'linkBuild', link, prev.build),   // PoE1: items, skills and level from a PoB build
       classIndex: kind === 'passive' && data.classes[link.classIndex] ? link.classIndex : prev.classIndex,
       targets, avoid: [], highlight: prev.highlight || [], autoSelect: prev.autoSelect,
       choices: Object.fromEntries(Object.entries(link.choices).filter(([id]) => tree.byId.has(Number(id)))),
@@ -2397,17 +1419,6 @@
     return true;
   }
   let pendingImport = null;
-  // Items, skills and level from a Path of Building build.
-  function buildFromLink(link, prev) {
-    const keep = Object.assign({ level: 90, items: {}, socketItems: {}, groups: [], main: 0, config: { auras: true } }, prev || {});
-    if (link.format !== 'pob' || !link.xml || !window.Calc) return keep;
-    let b;
-    try { b = Calc.readPobBuild(link.xml); } catch (e) { return keep; }
-    const items = {};
-    for (const [slot, id] of Object.entries(b.slots)) if (b.items[id]) items[slot] = b.items[id];
-    return { level: b.level, items, socketItems: b.sockets || {}, guardian: b.guardian || {}, tattoos: b.tattoos || {}, groups: b.groups, main: Math.max(0, (b.mainSocketGroup || 1) - 1),
-      config: Object.assign({}, keep.config || { auras: true }, { pob: b.pobConfig }) };
-  }
 
   const encode = obj => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
   const decode = str => JSON.parse(decodeURIComponent(escape(atob(str.trim()))));
@@ -2446,13 +1457,14 @@
       }
     }
     if (e.target !== canvas) return;
-    const hc = clusterAt(sx, sy);
-    const hcId = hc ? hc.n.id : null;
-    if (hcId !== hoverC) { hoverC = hcId; dirty = true; }
+    // something a game module drew (a cluster jewel node) comes first
+    const hc = first('hitAt', sx, sy);
+    const hcId = hc ? hc.key : null;
+    if (hcId !== hoverExtra) { hoverExtra = hcId; dirty = true; }
     const i = hc ? -1 : nodeAt(sx, sy);
     if (i !== hover) { hover = i; dirty = true; }
     canvas.classList.toggle('pointer', i >= 0 || !!hc);
-    if (hc) clusterTooltip(hc, sx, sy); else showTooltip(i, sx, sy);
+    if (hc) hc.tooltip(sx, sy); else showTooltip(i, sx, sy);
   });
   window.addEventListener('mouseup', e => {
     if (!drag) return;
@@ -2461,11 +1473,11 @@
     canvas.classList.remove('dragging');
     if (wasDrag || e.target !== canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const hc = clusterAt(e.clientX - rect.left, e.clientY - rect.top);
+    const hc = first('hitAt', e.clientX - rect.left, e.clientY - rect.top);
     if (hc) {
-      if (e.button === 0) toggleClusterNode(hc);
-      const again = clusterAt(e.clientX - rect.left, e.clientY - rect.top);
-      if (again) clusterTooltip(again, e.clientX - rect.left, e.clientY - rect.top);
+      if (e.button === 0) hc.click();
+      const again = first('hitAt', e.clientX - rect.left, e.clientY - rect.top);
+      if (again) again.tooltip(e.clientX - rect.left, e.clientY - rect.top);
       return;
     }
     const i = nodeAt(e.clientX - rect.left, e.clientY - rect.top);
@@ -2525,8 +1537,8 @@
     touch = null;
     if (t.mode !== 'pan' || t.moved || t.pinched) return;
     const longPress = performance.now() - t.t0 > 550;
-    const hc = clusterAt(t.x, t.y);
-    if (hc) { if (!longPress) toggleClusterNode(hc); const again = clusterAt(t.x, t.y); if (again) clusterTooltip(again, t.x, t.y); return; }
+    const hc = first('hitAt', t.x, t.y);
+    if (hc) { if (!longPress) hc.click(); const again = first('hitAt', t.x, t.y); if (again) again.tooltip(t.x, t.y); return; }
     const i = nodeAt(t.x, t.y);
     if (i < 0) return;
     if (longPress) toggleAvoid(i); else clickNode(i);
@@ -2534,7 +1546,7 @@
     showTooltip(i, t.x, t.y);
   }, { passive: false });
   canvas.addEventListener('touchcancel', () => { touch = null; });
-  canvas.addEventListener('mouseleave', () => { $('tooltip').hidden = true; if (hover !== -1 || hoverC !== null) { hover = -1; hoverC = null; dirty = true; } });
+  canvas.addEventListener('mouseleave', () => { $('tooltip').hidden = true; if (hover !== -1 || hoverExtra !== null) { hover = -1; hoverExtra = null; dirty = true; } });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
@@ -2542,73 +1554,6 @@
   }, { passive: false });
 
 
-  // Tooltip extra for a socket holding a jewel: what the jewel does to the
-  // passives in its radius, worked out from the current plan.
-  function sumLines(lines) {
-    const m = new Map();
-    for (const l of lines) {
-      const nums = (l.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
-      const key = l.replace(/-?\d+(?:\.\d+)?/g, '#');
-      const cur = m.get(key);
-      if (cur) cur.forEach((v, k) => { cur[k] = v + (nums[k] || 0); }); else m.set(key, nums);
-    }
-    return [...m].map(([key, nums]) => { let k = 0; return key.replace(/#/g, () => { const v = nums[k++]; return String(Math.round(v * 100) / 100); }); });
-  }
-  const ATTR_RE = [[/^\+(\d+) to (Strength|Dexterity|Intelligence)$/i, (m, a) => { a[m[2][0].toUpperCase()] += +m[1]; }],
-    [/^\+(\d+) to all Attributes$/i, (m, a) => { a.S += +m[1]; a.D += +m[1]; a.I += +m[1]; }],
-    [/^\+(\d+) to (Strength|Dexterity|Intelligence) and (Strength|Dexterity|Intelligence)$/i, (m, a) => { a[m[2][0].toUpperCase()] += +m[1]; a[m[3][0].toUpperCase()] += +m[1]; }]];
-  function jewelTooltip(i) {
-    if (state.kind !== 'passive' || !window.BuildPanel) return '';
-    const data = T().data, n = data.nodes[i];
-    const it = BuildPanel.socketItem(n.id);
-    if (!it) return '';
-    const e = escHtml;
-    let h = `<div class="tJewel"><div class="tjName r-${(it.rarity || 'normal').toLowerCase()}">${e(it.name)}</div>`;
-    const rad = jewelRadius(it.text);
-    if (!allocated.has(i)) return h + '<div class="trem">Not on the path, so the jewel does nothing yet.</div></div>';
-    if (rad) {
-      const [inner, outer] = rad;
-      const inR = [];
-      data.nodes.forEach((m, k) => { if (!m.asc && m.x !== undefined && k !== i && m.type !== 'mastery' && m.type !== 'jewel' && m.type !== 'start') { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d <= outer && d >= inner) inR.push(k); } });
-      const alloc = inR.filter(k => allocated.has(k));
-      const attrs = (ks) => { const a = { S: 0, D: 0, I: 0 }; for (const k of ks) for (const l of data.nodes[k].s || []) for (const [re, f] of ATTR_RE) { const m = l.match(re); if (m) f(m, a); } return a; };
-      const aA = attrs(alloc), aU = attrs(inR.filter(k => !allocated.has(k)));
-      h += `<div class="tjHead">In radius</div><div class="tstat">${alloc.length} of ${inR.length} passives allocated (${alloc.filter(k => data.nodes[k].type === 'notable').length} notables, ${alloc.filter(k => data.nodes[k].type === 'keystone').length} keystones)</div>`;
-      h += `<div class="tstat">Allocated: ${aA.S} Str / ${aA.D} Dex / ${aA.I} Int</div><div class="tstat muted">Unallocated: ${aU.S} Str / ${aU.D} Dex / ${aU.I} Int</div>`;
-      // threshold lines: "With at least 40 Dexterity in Radius, ..."
-      const before = h.length;
-      for (const l of it.text.split('\n')) {
-        const nm = l.match(/With (\d+) Notables Allocated in Radius/i);
-        if (nm) { const v = alloc.filter(k => data.nodes[k].type === 'notable').length; h += `<div class="tstat ${v >= +nm[1] ? 'tjOk' : 'tjNo'}">${v >= +nm[1] ? 'Met' : 'Not met'}: ${v} / ${nm[1]} notables</div>`; continue; }
-        const m = l.match(/With (?:at least )?(\d+) (?:total )?(Strength|Dexterity|Intelligence)(?: and (Strength|Dexterity|Intelligence))? in Radius/i);
-        if (!m) continue;
-        const v = m[3] ? aA[m[2][0].toUpperCase()] + aA[m[3][0].toUpperCase()] : aA[m[2][0].toUpperCase()];
-        h += `<div class="tstat ${v >= +m[1] ? 'tjOk' : 'tjNo'}">${v >= +m[1] ? 'Met' : 'Not met'}: ${v} / ${m[1]} ${e(m[3] ? m[2] + ' + ' + m[3] : m[2])}</div>`;
-      }
-      { const th = h.slice(before).split(/(?=<div)/).filter(Boolean); h = h.slice(0, before) + [...new Set(th)].join(''); }
-      const fx = radiusEffects(data, { [n.id]: it.text });
-      const added = fx.add.flatMap(x => x.s || []);
-      if (added.length) h += `<div class="tjHead">Gained from ${fx.add.length} unallocated small passives</div>` + sumLines(added).map(l => `<div class="tstat tjOk">${e(l)}</div>`).join('');
-      if (fx.drop.size) h += `<div class="tjHead">Lost from ${fx.drop.size} allocated small passives</div>` + sumLines([...fx.drop].flatMap(k => data.nodes[k].s || [])).map(l => `<div class="tstat tjNo">${e(l)}</div>`).join('');
-      if (fx.swap.size) {
-        const sw = [...fx.swap.values()];
-        const ks = sw.filter(x => !x.kind), gv = sw.filter(x => x.kind);
-        for (const x of ks) h += `<div class="tstat">${e(x.why)} becomes ${e(x.name)}</div>`;
-        if (gv.length) h += `<div class="tjHead">Vaal stats on ${gv.length} allocated passives</div>` + sumLines(gv.flatMap(x => x.s || [])).map(l => `<div class="tstat tjOk">${e(l)}</div>`).join('');
-      }
-      for (const nt of fx.notes) h += `<div class="trem">${e(nt.line)}</div>`;
-    }
-    // which of the jewel's own lines the calculator counts
-    const last = BuildPanel.last && BuildPanel.last();
-    if (last) {
-      const unk = new Set((last.unknown || []).map(u => u.line));
-      const nc = [...(last.notCounted || [])].map(x => Array.isArray(x) ? x[0] : x);
-      const lines = it.text.split('\n').filter(l => unk.has(l) || nc.some(c => c === l || c.startsWith(it.name + ':')));
-      const notes = [...new Set([...lines, ...nc.filter(c => c.startsWith(it.name + ':'))])];
-      if (notes.length) h += '<div class="tjHead">Not counted in the totals</div>' + notes.map(l => `<div class="tstat muted">${e(l)}</div>`).join('');
-    }
-    return h + '</div>';
-  }
   function showTooltip(i, sx, sy) {
     const tip = $('tooltip');
     if (i < 0) { tip.hidden = true; return; }
@@ -2616,12 +1561,9 @@
     const st = S();
     const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
     let html = `<div class="tname">${esc(n.type === 'start' && n.cls !== undefined ? startName(n) + ' start' : n.name || '(unnamed)')}</div>`;
-    html += `<div class="ttype">${TYPE_NAME[n.type]}${state.kind === 'atlas' && n.m !== undefined ? ' · ' + esc(mechanics[n.m]) : ''}</div>`;
+    html += `<div class="ttype">${TYPE_NAME[n.type]}${collect('typeNote', n, esc)}</div>`;
     for (const s of nodeStats(n)) html += `<div class="tstat">${esc(s)}</div>`;
-    if (n.attr && F('attributes')) html += `<div class="trem">Attribute passive: ${ATTRS[attrOf(n)]}. Hover and press S, D or I to change it.</div>`;
-    if (n.uc) html += `<div class="trem">Only with the ${esc((T().ascInfo.get(n.uc.a) || {}).name || n.uc.a)} ascendancy</div>`;
-    if (n.gp) html += `<div class="trem">Grants ${n.gp} passive skill point${n.gp > 1 ? 's' : ''}</div>`;
-    if (wsetOf.has(i)) html += `<div class="trem" style="color:${WSET_COLOR[wsetOf.get(i)]}">${WSET_NAME[wsetOf.get(i)]}</div>`;
+    html += collect('tooltip', n, i, esc);
     if (n.choices) {
       const chosen = st.choices[n.id];
       html += `<div class="trem">${n.type === 'mastery' ? 'Mastery effects' : 'Options'}:</div>`;
@@ -2632,9 +1574,11 @@
     let stateText = isT ? 'Target (click to remove)' : isA ? 'Avoided (right click to allow)'
       : allocated.has(i) ? 'On path' : '';
     if (n.type === 'start' && F('classes') && !classesOf(n).includes(st.classIndex)) stateText = 'Click to switch to this class';
-    if (tj.preview && tj.preview.has(i)) { const c = tj.preview.get(i); html += `<div class="tJewel"><div class="tjHead">With this timeless jewel${c.to !== n.name ? ': ' + escHtml(c.to) : ''}</div>` + c.sd.map(l => `<div class="tstat">${escHtml(l)}</div>`).join('') + '</div>'; }
-    if (n.type === 'jewel') html += jewelTooltip(i);
-    if (n.type === 'jewel' && F('jewelBox') && stateText) stateText = isT ? 'Target (click to pick its jewel)' : stateText;
+    // game modules: a timeless jewel preview, what a socket's jewel does
+    html += collect('tooltipNote', n, i);
+    if (n.type === 'jewel') html += collect('tooltipSocket', n, i);
+    const st2 = first('stateText', n, isT, stateText);
+    if (st2 !== undefined) stateText = st2;
     if (stateText) html += `<div class="tstate">${stateText}</div>`;
     tip.innerHTML = html;
     tip.hidden = false;
@@ -2665,8 +1609,6 @@
   }
   $('gamePoe1').onclick = () => switchGame('poe1');
   $('gamePoe2').onclick = () => switchGame('poe2');
-  for (const k of [0, 1, 2]) $('wsetMode' + k).onclick = () => { wsetMode = k; renderPanel(); };
-  $('attrDefault').onchange = e => { pushHistory(); S().attrDefault = e.target.value; save(); renderPanel(); dirty = true; };
   $('classSelect').onchange = e => setClass(Number(e.target.value));
   $('ascSelect').onchange = e => setAscendancy('class', e.target.value);
   $('bloodSelect').onchange = e => setAscendancy('bloodline', e.target.value);
@@ -2679,7 +1621,8 @@
     if (empty) { if (all) toast('Nothing to clear'); return; }
     pushHistory();
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
-    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {}; st.wsets = {};
+    st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {};
+    hook('clear', st, 'tree');
     if (all) { st.avoid = []; st.highlight = []; statKey = null; }
     save(); recompute();
     toast(all ? `Started over on the ${state.kind} tree (Ctrl+Z to undo)` : 'Cleared (Ctrl+Z to undo)');
@@ -2694,13 +1637,12 @@
     pushHistory();
     if (typeof altOffer !== 'undefined' && altOffer) { altOffer = null; showAltBanner('hide'); }
     st.targets = []; st.fixed = []; st.choices = {}; st.jewels = {}; st.avoid = []; st.highlight = []; statKey = null;
-    st.wsets = {}; st.attrs = {}; st.attrDefault = null;
+    hook('clear', st, 'character');
     st.classIndex = d.classIndex; st.ascendancy = null; st.bloodline = null; delete st.build;
     $('classSelect').value = st.classIndex;
     save(); renderAscSelects(); recompute();
     toast('Wiped the tree and character (Ctrl+Z to undo)');
   };
-  $('clearClusters').onclick = () => { if (!Object.keys(S().jewels || {}).length) return; pushHistory(); S().jewels = {}; save(); recompute(); };
   $('clearAvoid').onclick = () => { if (!S().avoid.length) return; pushHistory(); S().avoid = []; save(); recompute(); };
   $('zoomIn').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.4); };
   $('zoomOut').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / 1.4); };
@@ -2746,11 +1688,7 @@
     const st = S(), data = T().data;
     const nodes = result.nodes.map(i => data.nodes[i]).filter(n => n.type !== 'start').map(n => n.id);
     const clusterIds = [], jewels = {};
-    for (const e of clusters.all) {
-      if (!e.live) continue;
-      if (st.jewels && st.jewels[e.socketId]) jewels[e.socketId] = pobJewel(data, e.jewel);
-      for (const n of e.nodes) if (e.alloc.has(n.index)) (n.id >= 65536 ? clusterIds : nodes).push(n.id);
-    }
+    hook('shareTree', { nodes, clusterIds, jewels }, st, data);   // PoE1: cluster jewel nodes
     const have = new Set(nodes);
     const choices = Object.fromEntries(Object.entries(st.choices || {}).filter(([id]) => have.has(Number(id))));
     if (F('classes')) nodes.push(...ascNodeIds());
@@ -2759,30 +1697,16 @@
       ascendancy: asc ? asc.index : 0, bloodline: bl ? bl.index : 0, ascendClassName: asc ? asc.name : 'None',
       nodes: [...new Set(nodes)], clusterIds: [...new Set(clusterIds)], choices, jewels };
   }
-  // A jewel as PoB item lines: its enchant and notables; notables it has but
-  // that weren't named are filled from what that enchant can roll.
-  function pobJewel(data, j) {
-    const type = j.skill ? ClusterLib.typeOf(data, j.kind, j.skill) : null;
-    const names = (j.notableNames || []).slice(0, j.notables);
-    if (type) for (const n of ClusterLib.notablesFor(data, j.kind, j.skill)) { if (names.length >= j.notables) break; if (!names.includes(n)) names.push(n); }
-    return { kind: j.kind, passives: j.passives, notables: j.notables, sockets: j.sockets, label: j.label,
-      enchant: type ? type.enchant : null, names, keystone: j.keystone };
-  }
   const treeLink = () => TreeLink.encodeTreeLink(sharedTree());
   // Passive trees are shared as Path of Building codes. PoB has no atlas
   // tree, so the atlas still copies the official atlas link.
   async function shareCode() {
     if (state.kind === 'atlas') return treeLink();
+    // PoE1: a Path of Building code (src/games/poe1/build.js)
+    const own = first('shareCode', sharedTree());
+    if (own !== undefined) return own;
     // PoE2: no Path of Building 2 code yet (waits for its 1.0 data); this app's own build code
-    if (!F('pobCode')) return encode(buildObject());
-    const t = sharedTree(), data = T().data;
-    const b = S().build || {};
-    const have = new Set(t.nodes);
-    const socketItems = Object.fromEntries(Object.entries(b.socketItems || {}).filter(([id]) => have.has(Number(id))));
-    return TreeLink.encodePob({ className: data.classes[t.classIndex], classId: t.classIndex, nodes: t.nodes,
-      ascendClassId: t.ascendancy, secondaryAscendClassId: t.bloodline, ascendClassName: t.ascendClassName,
-      level: b.level, items: b.items, socketItems, guardian: b.guardian, groups: b.groups, mainSocketGroup: (b.main || 0) + 1,
-      clusterIds: t.clusterIds, choices: t.choices, jewels: t.jewels, url: treeLink(), pobConfig: b.config && b.config.pob, tattoos: b.tattoos });
+    return encode(buildObject());
   }
   function updateCopyLabel() {
     $('copyCode').textContent = state.kind === 'atlas' ? 'Copy atlas link' : F('pobCode') ? 'Copy PoB code' : 'Copy build code';
@@ -2840,51 +1764,36 @@
     if (ok === true) { $('pasteBox').hidden = true; $('pasteText').value = ''; }
     else if (!ok) toast('Not a recognised build code or tree link');
   };
-  $('mechAll').onclick = () => setGroups(mechanics.map((_, i) => i));
-  $('mechNone').onclick = () => setGroups([]);
-  $('mechAuto').onchange = e => {
-    const st = S();
-    st.autoSelect = e.target.checked;
-    save();
-    // switching it on adds the groups that are already highlighted
-    if (st.autoSelect && st.highlight.length) {
-      const on = st.highlight;
-      st.highlight = [];
-      setGroups(on);
-    }
-  };
   $('pasteCancel').onclick = () => { $('pasteBox').hidden = true; };
   window.addEventListener('keydown', e => {
     const typing = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && !typing && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
     else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); $('search').focus(); $('search').select(); }
-    // PoE2: S / D / I on a hovered attribute passive picks its attribute
-    const pick = { s: 'str', d: 'dex', i: 'int' }[e.key.toLowerCase()];
-    if (pick && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && hover >= 0 && F('attributes') && T().data.nodes[hover].attr) {
-      pushHistory();
-      const st = S(), id = T().data.nodes[hover].id;
-      st.attrs = st.attrs || {};
-      if (pick === attrDefault() && !st.attrDefault) delete st.attrs[id]; else st.attrs[id] = pick;
-      save(); renderPanel(); dirty = true;
-      const r = canvas.getBoundingClientRect(), n = T().data.nodes[hover], [sx, sy] = toScreen(n.x, n.y);
-      showTooltip(hover, sx, sy);
-    }
+    hook('key', e, typing);
   });
   window.addEventListener('resize', resize);
 
-  // test hook
-  window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, clusters: () => clusters, worldToScreen: (x, y) => toScreen(x, y), toggleClusterNode, openJewelDialog, setGroups, state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
-
-  // Items and calculations panel (src/buildpanel.js)
-  if (window.BuildPanel) BuildPanel.init({
+  // game modules (src/games/*/): they get this view of the core, plus an
+  // object shared by the modules of the same game
+  const core = {
+    $, DATA, T, S, F, idxOf, treeLink, rootIndex, isAsc, nodeShown, toScreen, toWorld, centerOn, showTooltip, pushHistory, save, toast, escHtml,
+    renderPanel, renderStats, recompute, toggleTarget, closeChoiceBox,
+    ring, radiusOf, drawSprites, sheetImage, TYPE_COLOR, canvas, ctx, view,
     redraw: () => { dirty = true; },
-    state: () => (state.kind === 'passive' ? S() : null),
-    passive: () => state.passive,
-    kind: () => state.kind,
-    save, pushHistory, toast,
-    treeLines, jewelSockets, classInfo: () => ({ index: state.passive.classIndex, name: DATA.passive.classes[state.passive.classIndex] }),
+    get state() { return state; }, get result() { return result; }, get allocated() { return allocated; },
+    get allocatedEdges() { return allocatedEdges; }, get hover() { return hover; }, get hoverExtra() { return hoverExtra; },
+  };
+  const shared = {};
+  modules = Games.factories.map(([game, make, opts]) => {
+    const m = make(core, shared[game] || (shared[game] = {})) || {};
+    return Object.assign({ kinds: (opts && opts.kinds) || Games.GAMES[game].trees }, m);
   });
+
+  // test hook
+  window.__planner = { treeLink: () => treeLink(), shareCode, centerOn, screenOf: i => { const n = T().data.nodes[i]; const [x, y] = toScreen(n.x, n.y); return { x, y, scale: view.scale }; }, worldToScreen: (x, y) => toScreen(x, y), state: () => state, result: () => result, toggleTarget, toggleAvoid, switchTree, idxOf, trees, importText, importAny, runSearch };
+  for (const m of modules) Object.assign(window.__planner, m.expose || {});
+
   renderAscSelects();
   resize();
   fit();

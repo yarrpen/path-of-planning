@@ -2,15 +2,15 @@
 <html><head><meta charset="utf-8"><title>align harness</title></head>
 <body style="margin:0;background:#000">
 <canvas id="c" width="1920" height="1080"></canvas>
-<script src="../src/data/passive.js"></script>
-<script src="../src/data/atlas.js"></script>
-<script src="../src/align.js"></script>
+<script src="../src/games/poe1/data/passive.js"></script>
+<script src="../src/games/poe1/data/atlas.js"></script>
+<script src="../src/core/align.js"></script>
 <script>
 // Draws a game-like screenshot of the tree with GGG's sprites at a known
 // zoom and offset, so the matcher can be scored against the truth.
 const imgs = {};
 function load(file) {
-  return imgs[file] || (imgs[file] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = '../src/assets/' + file; }));
+  return imgs[file] || (imgs[file] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = '../src/games/poe1/assets/' + file; }));
 }
 async function drawScene(kind, s, tx, ty, seed) {
   const data = TREE_DATA[kind];

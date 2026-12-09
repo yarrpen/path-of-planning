@@ -419,7 +419,7 @@
   let pending = null;
   const captures = new Map();   // seq -> { t, since } at the moment of capture
   function startWorker() {
-    try { worker = new Worker('align-worker.js'); } catch (e) { worker = null; console.warn('[overlay] matcher failed to start: ' + e.message); return; }
+    try { worker = new Worker('core/align-worker.js'); } catch (e) { worker = null; console.warn('[overlay] matcher failed to start: ' + e.message); return; }
     worker.onerror = e => {
       console.warn('[overlay] matcher error: ' + (e.message || 'worker error'));
       const wasQuiet = pending && pending.quiet;
