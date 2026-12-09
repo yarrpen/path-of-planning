@@ -1,4 +1,5 @@
-/* Path of Planning: UI, rendering and state. */
+/* Path of Planning core: UI, rendering, pathing and state for every game.
+   Game rules live in src/games/<game>/ modules (see the hooks below). */
 (function () {
   'use strict';
 
@@ -199,7 +200,21 @@
   // ---------- game modules (src/games/*/): hooks the core calls on the open tree ----------
   // Each module is installed once with the core's interface (below) and says
   // which trees it serves. hook() calls every active module, first() returns
-  // the first answer.
+  // the first answer, collect() joins HTML, gather() joins lists. Hooks:
+  //   sprites      nodeParts(data, n, alloc), spritesLoaded()
+  //   nodes        hidden(n), nodeStats(n), dim(n, i)
+  //   solving      beforeSolve(), extraTargets(list), avoid(list), ascWant(ids, st),
+  //                afterSolve(), afterAlloc(), extraCost(), altExtra(jewels)
+  //   drawing      drawBackdrop(px), drawPaths(edgeGeo, data), pathColor(i),
+  //                drawBeforeNodes(px, visible), drawAfterNodes(px), drawOver(px), frame(on)
+  //   input        click(i, n), hitAt(sx, sy) -> {key, tooltip, click}, key(e, typing),
+  //                toggleTarget(n, at, st), targetRemoved(id, st), afterToggle(id, at, st), closeBoxes()
+  //   tooltips     typeNote(n, esc), tooltip(n, i, esc), tooltipNote(n, i), tooltipSocket(n, i), stateText(n, isT, text)
+  //   panel        panel(on, budget), budget(b), statHits(ks, match), statLines(addAll, keystones)
+  //   state        clear(st, level), saveBuild(obj, st), loadBuild(obj, st)
+  //   sharing      shareTree(t, st, data), shareCode(t), linkJewels(...), linkBuild(link, prev),
+  //                overlayPlan(steps, extra, edges)
+  //   expose       functions added to window.__planner (tests)
   let modules = [];
   const activeOn = kind => modules.filter(m => m.kinds.includes(kind));
   const hook = (name, ...a) => { for (const m of activeOn(state.kind)) if (m[name]) m[name](...a); };
