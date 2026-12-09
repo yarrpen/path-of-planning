@@ -51,6 +51,11 @@ Rebuild it with `npm run build:html`.
     "Remove socket from plan" takes it out. Jewels with a radius draw their
     ring on the tree like Path of Building (Thread of Hope draws its ring);
     hovering a jewel in the list previews its radius as a dashed ring.
+    Hovering a socket with a jewel shows what it does to its radius in the
+    current plan: allocated passives and attributes in radius, "With at
+    least N ... in Radius" thresholds met or not, stats gained or lost
+    (Unnatural Instinct style), keystone swaps and Glorious Vanity's Vaal
+    stats, and which of the jewel's lines the calculator doesn't count.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
     tooltip, click it to edit. Slots show the item's in-game picture.

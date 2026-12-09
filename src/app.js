@@ -2034,6 +2034,74 @@
     zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
   }, { passive: false });
 
+
+  // Tooltip extra for a socket holding a jewel: what the jewel does to the
+  // passives in its radius, worked out from the current plan.
+  function sumLines(lines) {
+    const m = new Map();
+    for (const l of lines) {
+      const nums = (l.match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      const key = l.replace(/-?\d+(?:\.\d+)?/g, '#');
+      const cur = m.get(key);
+      if (cur) cur.forEach((v, k) => { cur[k] = v + (nums[k] || 0); }); else m.set(key, nums);
+    }
+    return [...m].map(([key, nums]) => { let k = 0; return key.replace(/#/g, () => { const v = nums[k++]; return String(Math.round(v * 100) / 100); }); });
+  }
+  const ATTR_RE = [[/^\+(\d+) to (Strength|Dexterity|Intelligence)$/i, (m, a) => { a[m[2][0].toUpperCase()] += +m[1]; }],
+    [/^\+(\d+) to all Attributes$/i, (m, a) => { a.S += +m[1]; a.D += +m[1]; a.I += +m[1]; }],
+    [/^\+(\d+) to (Strength|Dexterity|Intelligence) and (Strength|Dexterity|Intelligence)$/i, (m, a) => { a[m[2][0].toUpperCase()] += +m[1]; a[m[3][0].toUpperCase()] += +m[1]; }]];
+  function jewelTooltip(i) {
+    if (state.kind !== 'passive' || !window.BuildPanel) return '';
+    const data = T().data, n = data.nodes[i];
+    const it = BuildPanel.socketItem(n.id);
+    if (!it) return '';
+    const e = escHtml;
+    let h = `<div class="tJewel"><div class="tjName r-${(it.rarity || 'normal').toLowerCase()}">${e(it.name)}</div>`;
+    const rad = jewelRadius(it.text);
+    if (!allocated.has(i)) return h + '<div class="trem">Not on the path, so the jewel does nothing yet.</div></div>';
+    if (rad) {
+      const [inner, outer] = rad;
+      const inR = [];
+      data.nodes.forEach((m, k) => { if (!m.asc && m.x !== undefined && k !== i && m.type !== 'mastery' && m.type !== 'jewel' && m.type !== 'start') { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d <= outer && d >= inner) inR.push(k); } });
+      const alloc = inR.filter(k => allocated.has(k));
+      const attrs = (ks) => { const a = { S: 0, D: 0, I: 0 }; for (const k of ks) for (const l of data.nodes[k].s || []) for (const [re, f] of ATTR_RE) { const m = l.match(re); if (m) f(m, a); } return a; };
+      const aA = attrs(alloc), aU = attrs(inR.filter(k => !allocated.has(k)));
+      h += `<div class="tjHead">In radius</div><div class="tstat">${alloc.length} of ${inR.length} passives allocated (${alloc.filter(k => data.nodes[k].type === 'notable').length} notables, ${alloc.filter(k => data.nodes[k].type === 'keystone').length} keystones)</div>`;
+      h += `<div class="tstat">Allocated: ${aA.S} Str / ${aA.D} Dex / ${aA.I} Int</div><div class="tstat muted">Unallocated: ${aU.S} Str / ${aU.D} Dex / ${aU.I} Int</div>`;
+      // threshold lines: "With at least 40 Dexterity in Radius, ..."
+      const before = h.length;
+      for (const l of it.text.split('\n')) {
+        const nm = l.match(/With (\d+) Notables Allocated in Radius/i);
+        if (nm) { const v = alloc.filter(k => data.nodes[k].type === 'notable').length; h += `<div class="tstat ${v >= +nm[1] ? 'tjOk' : 'tjNo'}">${v >= +nm[1] ? 'Met' : 'Not met'}: ${v} / ${nm[1]} notables</div>`; continue; }
+        const m = l.match(/With (?:at least )?(\d+) (?:total )?(Strength|Dexterity|Intelligence)(?: and (Strength|Dexterity|Intelligence))? in Radius/i);
+        if (!m) continue;
+        const v = m[3] ? aA[m[2][0].toUpperCase()] + aA[m[3][0].toUpperCase()] : aA[m[2][0].toUpperCase()];
+        h += `<div class="tstat ${v >= +m[1] ? 'tjOk' : 'tjNo'}">${v >= +m[1] ? 'Met' : 'Not met'}: ${v} / ${m[1]} ${e(m[3] ? m[2] + ' + ' + m[3] : m[2])}</div>`;
+      }
+      { const th = h.slice(before).split(/(?=<div)/).filter(Boolean); h = h.slice(0, before) + [...new Set(th)].join(''); }
+      const fx = radiusEffects(data, { [n.id]: it.text });
+      const added = fx.add.flatMap(x => x.s || []);
+      if (added.length) h += `<div class="tjHead">Gained from ${fx.add.length} unallocated small passives</div>` + sumLines(added).map(l => `<div class="tstat tjOk">${e(l)}</div>`).join('');
+      if (fx.drop.size) h += `<div class="tjHead">Lost from ${fx.drop.size} allocated small passives</div>` + sumLines([...fx.drop].flatMap(k => data.nodes[k].s || [])).map(l => `<div class="tstat tjNo">${e(l)}</div>`).join('');
+      if (fx.swap.size) {
+        const sw = [...fx.swap.values()];
+        const ks = sw.filter(x => !x.kind), gv = sw.filter(x => x.kind);
+        for (const x of ks) h += `<div class="tstat">${e(x.why)} becomes ${e(x.name)}</div>`;
+        if (gv.length) h += `<div class="tjHead">Vaal stats on ${gv.length} allocated passives</div>` + sumLines(gv.flatMap(x => x.s || [])).map(l => `<div class="tstat tjOk">${e(l)}</div>`).join('');
+      }
+      for (const nt of fx.notes) h += `<div class="trem">${e(nt.line)}</div>`;
+    }
+    // which of the jewel's own lines the calculator counts
+    const last = BuildPanel.last && BuildPanel.last();
+    if (last) {
+      const unk = new Set((last.unknown || []).map(u => u.line));
+      const nc = [...(last.notCounted || [])].map(x => Array.isArray(x) ? x[0] : x);
+      const lines = it.text.split('\n').filter(l => unk.has(l) || nc.some(c => c === l || c.startsWith(it.name + ':')));
+      const notes = [...new Set([...lines, ...nc.filter(c => c.startsWith(it.name + ':'))])];
+      if (notes.length) h += '<div class="tjHead">Not counted in the totals</div>' + notes.map(l => `<div class="tstat muted">${e(l)}</div>`).join('');
+    }
+    return h + '</div>';
+  }
   function showTooltip(i, sx, sy) {
     const tip = $('tooltip');
     if (i < 0) { tip.hidden = true; return; }
@@ -2053,13 +2121,18 @@
     let stateText = isT ? 'Target (click to remove)' : isA ? 'Avoided (right click to allow)'
       : allocated.has(i) ? 'On path' : '';
     if (n.type === 'start' && state.kind === 'passive' && n.cls !== st.classIndex) stateText = 'Click to switch to this class';
+    if (n.type === 'jewel') html += jewelTooltip(i);
+    if (n.type === 'jewel' && state.kind === 'passive' && stateText) stateText = isT ? 'Target (click to pick its jewel)' : stateText;
     if (stateText) html += `<div class="tstate">${stateText}</div>`;
     tip.innerHTML = html;
     tip.hidden = false;
     const r = canvas.getBoundingClientRect();
     const tw = tip.offsetWidth, th = tip.offsetHeight;
-    tip.style.left = Math.min(sx + 18, r.width - tw - 8) + 'px';
-    tip.style.top = (sy + 18 + th > r.height ? sy - th - 12 : sy + 18) + 'px';
+    let tl = Math.min(sx + 18, r.width - tw - 8);
+    let tt = sy + 18 + th > r.height ? sy - th - 12 : sy + 18;
+    if (tt < 8) { tt = Math.max(8, Math.min(sy - th / 2, r.height - th - 8)); tl = sx + 24 + tw < r.width - 8 ? sx + 24 : Math.max(8, sx - tw - 24); }
+    tip.style.left = tl + 'px';
+    tip.style.top = tt + 'px';
   }
 
   $('tabPassive').onclick = () => switchTree('passive');
