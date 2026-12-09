@@ -44,6 +44,11 @@ Rebuild it with `npm run build:html`.
   converted damage counts modifiers to both types), mitigation last. Auras
   and heralds in enabled socket groups count (switch that off under Options),
   as can full power, frenzy and endurance charges.
+  - **Masteries**: click a mastery to take it and a box opens beside it with
+    every effect listed; click one to pick it (click it again to clear). An
+    effect another mastery of the same kind already has is greyed out with
+    "taken by"; clicking it moves it here. Clicking a mastery you've taken
+    opens the box again; "Remove from plan" takes it out.
   - **Jewels on the tree**: click a jewel socket to select it. A small box
     opens beside it (screen sized, follows pan and zoom, flips side near the
     edge) showing its jewel and a search over unique jewels; picking one

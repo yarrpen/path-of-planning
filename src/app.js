@@ -982,7 +982,7 @@
     ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
   }
   function frame() {
-    if (dirty) { dirty = false; draw(); placeJewelBox(); }
+    if (dirty) { dirty = false; draw(); placeJewelBox(); placeChoiceBox(); }
     requestAnimationFrame(frame);
   }
 
@@ -1745,8 +1745,84 @@
       return;
     }
     closeJewelBox();
+    // nodes with a choice (masteries): open the effect list beside it
+    if (n.choices && n.choices.length) {
+      const held = st.targets.includes(n.id) || (st.fixed || []).includes(n.id) || (allocated.has(i) && st.choices[n.id] !== undefined);
+      if (held) { openChoiceBox(i); return; }
+      closeChoiceBox();
+      toggleTarget(i);
+      if (st.targets.includes(n.id)) openChoiceBox(i);
+      return;
+    }
+    closeChoiceBox();
     toggleTarget(i);
   }
+
+  // ---------- mastery box: every effect as a button, right beside the node ----------
+  let choiceBox = null;   // node index
+  function closeChoiceBox() { if (choiceBox === null) return; choiceBox = null; $('choiceBox').hidden = true; }
+  function placeBoxAt(box, n, rad) {
+    const [x, y] = toScreen(n.x, n.y);
+    const r = canvas.getBoundingClientRect();
+    const w = box.offsetWidth, gap = 12;
+    let left = x + rad + gap;
+    if (left + w > r.width - 8) left = x - rad - gap - w;    // no room on the right: go left
+    left = Math.max(8, Math.min(left, r.width - w - 8));
+    const top = Math.max(8, Math.min(y - 20, r.height - box.offsetHeight - 8));
+    box.style.left = left + 'px'; box.style.top = top + 'px';
+    box.classList.toggle('onLeft', left < x);
+  }
+  function placeChoiceBox() {
+    if (choiceBox === null) return;
+    const n = T().data.nodes[choiceBox];
+    if (!n || !n.choices) { closeChoiceBox(); return; }
+    placeBoxAt($('choiceBox'), n, Math.max(10, radiusOf(T().data, n) * view.scale));
+  }
+  function openChoiceBox(i) {
+    closeJewelBox();
+    choiceBox = i;
+    renderChoiceBox();
+    $('choiceBox').hidden = false;
+    placeChoiceBox();
+  }
+  function renderChoiceBox() {
+    if (choiceBox === null) return;
+    const data = T().data, n = data.nodes[choiceBox], st = S();
+    $('cbTitle').textContent = n.name || 'Choose';
+    // each effect can be picked once per tree: who has it already?
+    const takenBy = new Map();
+    for (const [id, cid] of Object.entries(st.choices || {})) {
+      if (Number(id) === n.id) continue;
+      const j = idxOf(Number(id));
+      if (j === undefined || !(allocated.has(j) || st.targets.includes(Number(id)))) continue;
+      takenBy.set(String(cid), data.nodes[j]);
+    }
+    const cur = st.choices[n.id];
+    const box = $('cbList');
+    box.innerHTML = '';
+    for (const c of n.choices) {
+      const b = document.createElement('button');
+      const by = takenBy.get(String(c.id));
+      const on = String(cur) === String(c.id);
+      b.className = 'cbOpt' + (on ? ' on' : '') + (by && !on ? ' taken' : '');
+      b.innerHTML = c.s.map(l => escHtml(l)).join('<br>') + (by && !on ? `<span class="by">Taken by another ${escHtml(by.name || 'node')} (click to move it here)</span>` : '');
+      b.onclick = () => {
+        pushHistory();
+        if (on) delete st.choices[n.id];
+        else {
+          // already on another mastery of this kind: move it here
+          if (by) delete st.choices[by.id];
+          st.choices[n.id] = c.id;
+        }
+        save(); renderStats(); renderChoiceBox(); dirty = true;
+      };
+      box.appendChild(b);
+    }
+    $('cbNote').textContent = cur === undefined ? 'Click an effect to pick it' : 'Click the picked one to clear it';
+  }
+  $('cbClose').onclick = closeChoiceBox;
+  $('cbRemove').onclick = () => { const i = choiceBox; closeChoiceBox(); if (i !== null) toggleTarget(i); };
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeChoiceBox(); });
   function closeJewelBox() { if (jewelBox === null) return; jewelBox = null; if (radiusPreview && radiusPreview.list) radiusPreview = null; dirty = true; $('jewelBox').hidden = true; }
   function placeJewelBox() {
     if (jewelBox === null) return;
@@ -1766,6 +1842,7 @@
   function openJewelBox(id) {
     const sr = socketRef(id);
     if (!sr) return;
+    closeChoiceBox();
     jewelBox = id;
     const n = sr.n;
     const box = $('jewelBox');
