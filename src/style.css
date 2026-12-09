@@ -291,3 +291,4 @@ input[type=search] { width: 100%; }
 .tjRes .det .n { color: var(--text); margin-top: 3px; }
 .tjRes .det .l { color: #8888ff; padding-left: 8px; }
 .tjRes .det .l.hit { color: #7fd47f; }
+.tjWeight { display: inline-flex; align-items: center; gap: 4px; color: var(--muted, #999); }

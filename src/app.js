@@ -1749,7 +1749,7 @@
     tj.wishes.forEach((w, k) => {
       const d = document.createElement('div'); d.className = 'tjWishRow';
       const no = !can.has(w.key);
-      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><select title="Weight">${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="link" title="Remove">&times;</button>`;
+      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small" title="Must-have: drop every result that doesn't give this stat"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><label class="small tjWeight" title="Weight: how much this stat counts towards the ranking compared with your other stats (2 counts twice as much as 1)">weight <select>${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select></label><button class="link" title="Remove">&times;</button>`;
       d.querySelector('input').onchange = e => { w.must = e.target.checked; };
       d.querySelector('select').onchange = e => { w.weight = Number(e.target.value); };
       d.querySelector('button').onclick = () => { tj.wishes.splice(k, 1); tjRenderWishes(); };
