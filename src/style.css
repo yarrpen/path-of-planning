@@ -262,7 +262,7 @@ input[type=search] { width: 100%; }
 .tjName { font: 600 13px Georgia, serif; color: var(--rc, #ccc); }
 .tjHead { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-top: 5px; }
 .tjOk { color: #7fd47f; } .tjNo { color: #e5776b; }
-.tjPanel { position: absolute; z-index: 25; left: 12px; top: 12px; width: 440px; max-height: calc(100% - 60px); overflow: auto; background: rgba(12,12,14,.97); border: 1px solid #6b5c3a; border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 28px rgba(0,0,0,.75); font-size: 13px; }
+.tjPanel { position: absolute; z-index: 25; left: 12px; top: 12px; bottom: 44px; width: 440px; display: flex; flex-direction: column; overflow: visible; background: rgba(12,12,14,.97); border: 1px solid #6b5c3a; border-radius: 8px; padding: 10px 12px; box-shadow: 0 8px 28px rgba(0,0,0,.75); font-size: 13px; }
 .tjPanel[hidden] { display: none; }
 .tjSec { margin: 8px 0; }
 .tjLabel { color: var(--gold); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
@@ -274,7 +274,10 @@ input[type=search] { width: 100%; }
 .tjWishRow { display: flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 5px; padding: 3px 6px; font-size: 12.5px; }
 .tjWishRow .t { flex: 1; color: #8888ff; }
 .tjWishRow select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
-.tjResults { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.tjResults { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow: auto; }
+.tjPanel > * { flex: none; }
+.tjPanel > .tjResults { flex: 1; }
+.tjPanel .jbSearchRow .uList { max-height: 320px; z-index: 30; }
 .tjRes { border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; cursor: pointer; }
 .tjRes:hover, .tjRes.open { border-color: #af6025; background: #1d1812; }
 .tjRes.miss { opacity: .6; }
