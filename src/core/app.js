@@ -25,6 +25,8 @@
       if (n.rem) n.rem = n.rem.map(clean);
     }
     for (const o of DATA[kind].overrides || []) o.s = o.s.map(clean);
+    // sprite sheets live in their game's folder (games/<game>/assets/)
+    for (const sh of Object.values(DATA[kind].sprites.sheets)) sh.file = Games.GAMES[Games.gameOf(kind)].assets + sh.file;
   }
 
   // Atlas league mechanics: each has a colour for highlighting; its icon is
@@ -40,7 +42,7 @@
   function spriteUrl(file) {
     if (spriteUrls[file]) return spriteUrls[file];
     const embedded = window.SPRITE_DATA && window.SPRITE_DATA[file];
-    if (!embedded) return (spriteUrls[file] = 'assets/' + file);
+    if (!embedded) return (spriteUrls[file] = file);
     const bin = atob(embedded);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -997,7 +999,7 @@
     // The single-file HTML build embeds the worker source instead of loading worker.js.
     worker = window.WORKER_SOURCE
       ? new Worker(URL.createObjectURL(new Blob([window.WORKER_SOURCE], { type: 'text/javascript' })))
-      : new Worker('worker.js');
+      : new Worker('core/worker.js');
     for (const kind of KINDS) worker.postMessage({ type: 'data', kind, data: DATA[kind] });
     worker.onmessage = e => {
       if (e.data.id === solveId) applyResult(e.data.res);

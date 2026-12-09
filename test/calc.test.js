@@ -1,8 +1,8 @@
 // Items and calculations: mod parsing, local item numbers, skill damage, and
 // the order of calculation (flat, increased, more; conversion before scaling).
 const assert = require('assert');
-require('../src/data/game.js');
-const Calc = require('../src/calc.js');
+require('../src/games/poe1/data/game.js');
+const Calc = require('../src/games/poe1/calc.js');
 
 // mod lines with any roll
 const life = Calc.parseLine('+92 to maximum Life');
@@ -81,7 +81,7 @@ console.log('calc OK: mods, items, Fireball', o.skill.types.Fire.join('-'), 'con
 
 // flasks: "during Effect" mods count (scaled by flask effect); Doryani's blocks non-lightning
 {
-  const C = require('../src/calc.js');
+  const C = require('../src/games/poe1/calc.js');
   const w = C.parseItem('Rarity: Normal\nVaal Greatsword');
   const dory = C.parseItem("Rarity: UNIQUE\nDoryani's Prototype\nSaint's Hauberk\nDeal no Non-Lightning Damage");
   const vink = C.parseItem('Rarity: UNIQUE\nVessel of Vinktar\nTopaz Flask\n70% increased effect\n50% of Physical Damage Converted to Lightning during Effect');

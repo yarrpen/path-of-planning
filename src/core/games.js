@@ -6,9 +6,9 @@
 (function (global) {
   'use strict';
   const GAMES = {
-    poe1: { name: 'Path of Exile', short: 'PoE 1', trees: ['passive', 'atlas'] },
+    poe1: { name: 'Path of Exile', short: 'PoE 1', trees: ['passive', 'atlas'], assets: 'games/poe1/assets/' },
     poe2: {
-      name: 'Path of Exile 2', short: 'PoE 2', trees: ['poe2'],
+      name: 'Path of Exile 2', short: 'PoE 2', trees: ['poe2'], assets: 'games/poe2/assets/',
       // trees the game has that the planner can't offer yet, and why
       pending: { atlas: 'Atlas tree: GGG has not published a PoE2 atlas tree export yet' },
     },

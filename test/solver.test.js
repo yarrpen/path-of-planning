@@ -3,10 +3,10 @@
 global.window = {};
 const path = require('path');
 const src = p => path.join(__dirname, '..', 'src', p);
-const passive = require(src('data/passive.js'));
-const atlas = require(src('data/atlas.js'));
-const { solve } = require(src('solver.js'));
-const { buildGraph, startIndexFor } = require(src('graph.js'));
+const passive = require(src('games/poe1/data/passive.js'));
+const atlas = require(src('games/poe1/data/atlas.js'));
+const { solve } = require(src('core/solver.js'));
+const { buildGraph, startIndexFor } = require(src('core/graph.js'));
 
 let seed = 12345;
 const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

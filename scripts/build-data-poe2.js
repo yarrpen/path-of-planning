@@ -1,7 +1,7 @@
 // Converts GGG's official Path of Exile 2 passive tree export
 // (https://github.com/grindinggear/poe2-skilltree-export) into the compact
-// data file the planner loads for PoE2: src/data/poe2.js, plus its sprite
-// sheets in src/assets/poe2-*.webp.
+// data file the planner loads for PoE2: src/games/poe2/data/poe2.js, plus
+// its sprite sheets in src/games/poe2/assets/poe2-*.webp.
 //
 // Usage: npm run data:poe2 -- <poe2-skilltree-export checkout> [version]
 //   e.g. git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x
@@ -175,7 +175,7 @@ for (const [json, file] of Object.entries(SHEET_FILES)) {
     const sheet = sheets[key] || (sheets[key] = { file: 'poe2-' + file + '.webp', w: meta.meta.size.w, h: meta.meta.size.h, coords: {} });
     sheet.coords[name] = [f.frame.x, f.frame.y, f.frame.w, f.frame.h];
   }
-  fs.copyFileSync(path.join(SRC, 'assets', file + '.webp'), path.join(ROOT, 'src', 'assets', 'poe2-' + file + '.webp'));
+  fs.copyFileSync(path.join(SRC, 'assets', file + '.webp'), path.join(ROOT, 'src', 'games', 'poe2', 'assets', 'poe2-' + file + '.webp'));
 }
 const icons = [...used].sort();
 const iconIndex = new Map(icons.map((p, i) => [p, i]));
@@ -218,5 +218,5 @@ const data = {
   jewelSlots: (raw.jewelSlots || []).filter(id => keep.has(String(id))),
 };
 const js = 'window.TREE_DATA = window.TREE_DATA || {};\nwindow.TREE_DATA.poe2 = ' + JSON.stringify(data) + ';\n';
-fs.writeFileSync(path.join(ROOT, 'src', 'data', 'poe2.js'), js);
+fs.writeFileSync(path.join(ROOT, 'src', 'games', 'poe2', 'data', 'poe2.js'), js);
 console.log(`poe2 ${version}: ${out.length} nodes, ${edges.length} edges, ${ascendancies.length} ascendancies, ${(js.length / 1024).toFixed(0)} KB`);

@@ -1,10 +1,10 @@
 // Download PoB's timeless jewel lookup tables (MIT) into timeless/, at the
-// PoB commit src/data/game.js was extracted from, so the Windows build ships
+// PoB commit src/games/poe1/data/game.js was extracted from, so the Windows build ships
 // them and never has to download them. Used by the release workflow.
 //   node scripts/fetch-timeless.js
 const fs = require('fs'), path = require('path');
-require('../src/data/game.js');
-const T = require('../src/timeless.js');
+require('../src/games/poe1/data/game.js');
+const T = require('../src/games/poe1/timeless.js');
 const out = path.join(__dirname, '..', 'timeless');
 (async () => {
   fs.mkdirSync(out, { recursive: true });

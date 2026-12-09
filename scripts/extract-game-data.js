@@ -1,6 +1,6 @@
 // Pulls the game data the item and calculation features need out of Path of
 // Building Community's data files (MIT licence; game data (c) Grinding Gear
-// Games) and writes src/data/game.js.
+// Games) and writes src/games/poe1/data/game.js.
 //   node scripts/extract-game-data.js <path to PathOfBuilding/src>
 // Needs a checkout of https://github.com/PathOfBuildingCommunity/PathOfBuilding
 // (src/Data and src/Modules are enough). Rerun when PoB updates its data.
@@ -357,6 +357,6 @@ const out = {
   constants, bases, gems, skills, statMap, templates, minions, timeless, pantheons, highPrecision,
 };
 const js = `window.GAME_DATA = ${JSON.stringify(out)};\nif (typeof module !== 'undefined') module.exports = window.GAME_DATA;\n`;
-fs.writeFileSync(path.join(ROOT, 'src', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));
+fs.writeFileSync(path.join(ROOT, 'src', 'games', 'poe1', 'data', 'game.js'), js.replace(/^window\./, '(typeof window !== "undefined" ? window : globalThis).').replace('module.exports = window.GAME_DATA', 'module.exports = (typeof window !== "undefined" ? window : globalThis).GAME_DATA'));
 console.log('bases', Object.keys(bases).length, 'skills', Object.keys(skills).length, 'gems', Object.keys(gems).length,
   'stat map', Object.keys(statMap).length, 'minions', Object.keys(minions).length, 'templates', tplCount, 'refs', refCount, (js.length / 1024).toFixed(0) + ' KB');

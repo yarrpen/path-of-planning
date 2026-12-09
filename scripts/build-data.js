@@ -332,6 +332,6 @@ const atlas = convert('atlas-3.30.0c.json', 'atlas', '3.30.0c');
 for (const [name, data] of [['passive', passive], ['atlas', atlas]]) {
   const js = `window.TREE_DATA = window.TREE_DATA || {};\nwindow.TREE_DATA.${name} = ${JSON.stringify(data)};\n` +
     `if (typeof module !== 'undefined') module.exports = window.TREE_DATA.${name};\n`;
-  fs.writeFileSync(path.join(ROOT, 'src', 'data', name + '.js'), js);
+  fs.writeFileSync(path.join(ROOT, 'src', 'games', 'poe1', 'data', name + '.js'), js);
   console.log(name, data.nodes.length, 'nodes', data.edges.length, 'edges', (js.length / 1024).toFixed(0) + ' KB');
 }
