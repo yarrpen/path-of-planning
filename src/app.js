@@ -1749,12 +1749,13 @@
     tj.wishes.forEach((w, k) => {
       const d = document.createElement('div'); d.className = 'tjWishRow';
       const no = !can.has(w.key);
-      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small" title="Must-have: drop every result that doesn't give this stat"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><label class="small tjWeight" title="Weight: how much this stat counts towards the ranking compared with your other stats (2 counts twice as much as 1)">weight <select>${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select></label><button class="link" title="Remove">&times;</button>`;
+      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small" title="Must-have: drop every result that doesn't give this stat"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><label class="small tjWeight" title="Weight: higher = matters more in the ranking (3 counts 3x as much as 1)">weight <select>${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select></label><button class="link" title="Remove">&times;</button>`;
       d.querySelector('input').onchange = e => { w.must = e.target.checked; };
       d.querySelector('select').onchange = e => { w.weight = Number(e.target.value); };
       d.querySelector('button').onclick = () => { tj.wishes.splice(k, 1); tjRenderWishes(); };
       box.appendChild(d);
     });
+    if (tj.wishes.length) box.insertAdjacentHTML('beforeend', '<div class="muted small">Weight: higher = matters more (3 counts 3&times; as much as 1). Must: results without that stat are dropped.</div>');
   }
   // What the ticked jewels can give on the passives in reach right now
   // (notables / small / attribute passives / keystones in the scope).
