@@ -236,3 +236,7 @@ input[type=search] { width: 100%; }
 .uItem img, .uNoArt { width: 28px; height: 28px; object-fit: contain; flex: none; }
 .uEmpty { padding: 6px 8px; }
 #uVarRow select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; max-width: 260px; }
+.uItem.uWick { align-items: flex-start; padding: 6px 8px; border-bottom: 1px solid rgba(255,255,255,.04); }
+.uItem.uWick img, .uItem.uWick .uNoArt { width: 36px; height: 36px; }
+.uItem b.w { color: #d8c9a3; }
+.uMods { color: #8888ff; font-size: 12.5px; }

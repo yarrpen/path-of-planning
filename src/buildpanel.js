@@ -315,7 +315,8 @@
 
   // ---------- unique picker ----------
   // Uniques from PoB's list (data/uniques.js) that fit the selected slot.
-  const UNIQ = (window.UNIQUES || []).map(([name, type, raw]) => ({ name, type, raw, hay: (name + '\n' + raw).toLowerCase() }));
+  const UNIQ = (window.UNIQUES || []).map(([name, type, raw, meta]) => ({ name, type, raw, meta, rarity: meta ? 'NORMAL' : 'UNIQUE', hay: (name + '\n' + raw + (meta ? '\n' + meta.src + ' ' + (meta.tier || 'plain') : '')).toLowerCase() }));
+  const uText = (u, v) => C.uniqueText(u.name, u.raw, v, u.rarity);
   const typeTags = {};
   for (const b of Object.values(G.bases)) for (const t of b.tg || []) (typeTags[b.t] = typeTags[b.t] || new Set()).add(t);
   const isTag = (type, tag) => !!(typeTags[type] && typeTags[type].has(tag));
@@ -327,25 +328,27 @@
     if (/^Ring/.test(s)) return type === 'Ring';
     if (/^Flask/.test(s)) return type === 'Flask' || type === 'Tincture';
     if (/^Graft/.test(s)) return type === 'Graft';
+    if (/^(Head|Body|Arm|Leg)$/.test(s)) return type === 'Viscera:' + s.toLowerCase();
     return type === s;
   }
   let uPicked = null;   // { u, variant } last unique picked for this slot
   function renderUniquePicker(reset) {
     const fits = UNIQ.filter(u => slotFits(itemSlot, u.type));
     $('uPick').hidden = !fits.length;
+    $('uSearch').placeholder = /^(Head|Body|Arm|Leg)$/.test(itemSlot) ? `Search ${fits.length} Wickerman ${itemSlot.toLowerCase()} parts by mod, name or monster` : 'Search uniques for this slot (name, base or any mod)';
     if (reset) { $('uSearch').value = ''; $('uList').hidden = true; uPicked = null; }
     const cur = $('itText').value.trim();
-    if (!uPicked || !cur.startsWith('Rarity: UNIQUE\n' + uPicked.u.name + '\n')) {
+    if (!uPicked || !cur.startsWith('Rarity: ' + uPicked.u.rarity + '\n' + uPicked.u.name + '\n')) {
       // show variants for a unique that's already in the slot
       uPicked = null;
       const nm = cur.split('\n')[1];
-      const u = /^Rarity: UNIQUE/i.test(cur) && fits.find(x => x.name === nm);
+      const u = /^Rarity: (UNIQUE|NORMAL)/i.test(cur) && fits.find(x => x.name === nm && cur.startsWith('Rarity: ' + x.rarity));
       if (u) uPicked = { u, variant: null };
     }
-    const vr = uPicked && C.uniqueText(uPicked.u.name, uPicked.u.raw).variants;
+    const vr = uPicked && uText(uPicked.u).variants;
     $('uVarRow').hidden = !(vr && vr.length > 1);
     if (vr && vr.length > 1) {
-      const v = uPicked.variant || C.uniqueText(uPicked.u.name, uPicked.u.raw).variant;
+      const v = uPicked.variant || uText(uPicked.u).variant;
       $('uVar').innerHTML = vr.map((n, i) => `<option value="${i + 1}"${i + 1 === v ? ' selected' : ''}>${esc(n)}</option>`).join('');
     }
   }
@@ -359,10 +362,18 @@
     if (!fits.length) { box.innerHTML = '<div class="muted small uEmpty">No uniques match</div>'; return; }
     const shown = fits.slice(0, 80);
     box.innerHTML = shown.map((u, i) => {
-      const t = C.uniqueText(u.name, u.raw);
-      const base = t.text.split('\n')[2];
-      const art = artUrl({ rarity: 'UNIQUE', name: u.name, base });
-      return `<div class="uItem" data-i="${i}">${art ? `<img src="${art}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="uNoArt"></span>'}<span><b>${esc(u.name)}</b><span class="muted small"> ${esc(base)}</span></span></div>`;
+      const t = uText(u);
+      const tl = t.text.split('\n');
+      const base = tl[2];
+      const art = artUrl({ rarity: u.rarity, name: u.name, base });
+      const img = art ? `<img src="${art}" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : '<span class="uNoArt"></span>';
+      if (!u.meta) return `<div class="uItem" data-i="${i}">${img}<span><b>${esc(u.name)}</b><span class="muted small"> ${esc(base)}</span></span></div>`;
+      // Wickerman part: its fixed mods, tier, minimum item level and source monster
+      const mods = tl.slice(4).filter(l => !/^(Radius|Limited to|Sockets):/i.test(l));
+      const act = ((ART.b[base] || '').match(/\/Act(\d+)\//) || [])[1];
+      const info = [u.meta.tier || 'Plain', u.meta.lvl > 1 ? `item level ${u.meta.lvl}+` : 'any item level',
+        `monster: ${u.meta.src}`, act ? `Act ${act} art set` : ''].filter(Boolean).join(' · ');
+      return `<div class="uItem uWick" data-i="${i}">${img}<span><b class="w">${esc(u.name)}</b><div class="uMods">${mods.map(esc).join('<br>')}</div><div class="muted small">${esc(info)}</div></span></div>`;
     }).join('') + (fits.length > shown.length ? `<div class="muted small uEmpty">${fits.length - shown.length} more: type more to narrow it down</div>` : '');
     box.querySelectorAll('.uItem').forEach(el => {
       el.onmousedown = e => e.preventDefault();
@@ -370,7 +381,7 @@
     });
   }
   function pickUnique(u, variant) {
-    const t = C.uniqueText(u.name, u.raw, variant);
+    const t = uText(u, variant);
     uPicked = { u, variant: t.variant };
     $('itText').value = t.text;
     $('uList').hidden = true;

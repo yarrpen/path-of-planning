@@ -1421,7 +1421,7 @@
   // PoB unique text (with "Variant:" lines and {variant:n} tags, from
   // data/uniques.js) -> item text for one variant, every range at its top
   // roll. Returns { text, variants: [names], variant }.
-  function uniqueText(name, raw, variant) {
+  function uniqueText(name, raw, variant, rarity = 'UNIQUE') {
     const lines = raw.split('\n');
     const variants = lines.filter(l => /^Variant:/i.test(l)).map(l => l.replace(/^Variant:\s*/i, ''));
     const sel = lines.find(l => /^Selected Variant:\s*\d+/i.test(l));
@@ -1447,7 +1447,7 @@
       const t = top(strip(l)).trim();
       if (t) exp.push(t);
     }
-    const text = ['Rarity: UNIQUE', name, base || '', ...head, `Implicits: ${imp.length}`, ...imp, ...exp].join('\n');
+    const text = ['Rarity: ' + rarity, name, base || '', ...head, `Implicits: ${imp.length}`, ...imp, ...exp].join('\n');
     return { text, variants, variant: v };
   }
 
