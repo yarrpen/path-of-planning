@@ -323,11 +323,11 @@
     const list = [];
     for (const [id, text] of Object.entries(items)) {
       const sr = socketRef(id);
-      if (!sr || !sr.on) continue;
+      if (!sr || !sr.on || sr.hit) continue;   // radius effects never apply in cluster jewel sockets (game rule; PoB too)
       if (radiusPreview && String(radiusPreview.id) === String(id)) continue;
       const r = jewelRadius(text); if (r) list.push([sr.n, r, false]);
     }
-    if (radiusPreview) { const r = jewelRadius(radiusPreview.text), sr = socketRef(radiusPreview.id); if (r && sr) list.push([sr.n, r, true]); }
+    if (radiusPreview) { const r = jewelRadius(radiusPreview.text), sr = socketRef(radiusPreview.id); if (r && sr && !sr.hit) list.push([sr.n, r, true]); }
     for (const [n, [inner, outer, rgb], preview] of list) {
       ctx.beginPath();
       ctx.arc(n.x, n.y, outer, 0, Math.PI * 2);
@@ -1658,6 +1658,7 @@
       cur.innerHTML = it
         ? `${it.art ? `<img src="${it.art}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="jbName r-${(it.rarity || 'normal').toLowerCase()}">${escHtml(it.name)}</span><button id="jbClear" class="link" title="Take the jewel out">Empty</button>`
         : '<span class="muted small">Empty socket. Search below, or paste any jewel under Items.</span>';
+      if (sr.hit) cur.insertAdjacentHTML('beforeend', '<div class="muted small" style="flex-basis:100%">Cluster jewel socket: a jewel\'s radius effects (timeless jewels, Thread of Hope etc.) don\'t apply here.</div>');
       if (it) $('jbClear').onclick = () => { BuildPanel.setSocketItem(n.id, ''); renderJewelBox(); };
       if (it) cur.title = 'Hover for the jewel\'s mods';
       cur.onmouseenter = it ? () => { const t = $('jbTip'); t.innerHTML = `<div class="itPreview">${it.html}</div>`; t.hidden = false; } : null;

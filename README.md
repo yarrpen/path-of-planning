@@ -49,7 +49,8 @@ Rebuild it with `npm run build:html`.
     edge) showing its jewel and a search over unique jewels; picking one
     sockets it. Clicking a socket that's already in the plan opens the box;
     "Remove socket from plan" takes it out. Sockets on cluster jewels work the
-    same once they hold a regular jewel (no timeless finder there). Jewels with a radius draw their
+    same once they hold a regular jewel, except that radius effects never apply
+    there (game rule, as in PoB), so no ring and no timeless finder. Jewels with a radius draw their
     ring on the tree like Path of Building (Thread of Hope draws its ring),
     and a socketed jewel shows its in-game picture inside the socket;
     hovering a jewel in the list previews its radius as a dashed ring.

@@ -246,7 +246,7 @@ input[type=search] { width: 100%; }
 .jBox.onLeft::before { left: auto; right: -7px; transform: rotate(225deg); }
 .jbHead { display: flex; justify-content: space-between; align-items: center; font: 600 12px Georgia, serif; color: #c8a96a; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; }
 .jbHead .link { font-size: 18px; line-height: 1; padding: 0 2px; }
-.jbCur { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 6px; }
+.jbCur { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 6px; }
 .jbCur img { width: 32px; height: 32px; object-fit: contain; }
 .jbName { flex: 1; font: 600 13px Georgia, serif; color: var(--rc, #ccc); }
 .jbClu { flex: 1; color: var(--text); }
