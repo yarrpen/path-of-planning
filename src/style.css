@@ -273,6 +273,8 @@ input[type=search] { width: 100%; }
 .tjWishes { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .tjWishRow { display: flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 5px; padding: 3px 6px; font-size: 12.5px; }
 .tjWishRow .t { flex: 1; color: #8888ff; }
+.tjWishRow .t.no { color: var(--muted, #888); text-decoration: line-through; }
+.tjWishRow .t.no .muted { text-decoration: none; display: inline-block; margin-left: 4px; }
 .tjWishRow select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
 .tjResults { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow: auto; }
 .tjPanel > * { flex: none; }

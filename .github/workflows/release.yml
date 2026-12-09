@@ -27,6 +27,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm run timeless
       - run: npm run package:win
       - name: Zip the app
         shell: pwsh

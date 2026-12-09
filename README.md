@@ -60,14 +60,17 @@ Rebuild it with `npm run build:html`.
   - **Timeless jewel finder**: "Find timeless jewel" in a socket's box. Tick
     the jewels to try (Glorious Vanity, Lethal Pride, Brutal Restraint,
     Militant Faith, Elegant Hubris, Heroic Tragedy), choose how far off your
-    path passives may be and still count, and add the stats or keystones you
+    path passives may be and still count (at least 1 point), and add the stats or keystones you
     want, each with a weight and an optional must-have. It tries every seed
     and conqueror on the passives in the socket's radius and ranks them (each
     stat counts as its total over the best total any jewel reaches, times its
     weight). Hover a result to see the changed passives on the tree (green:
     gives what you asked for), click it for the details and "Socket this
-    jewel". Uses Path of Building's timeless jewel tables (MIT), downloaded
-    from PoB's repository the first time.
+    jewel". The stat list only offers what a ticked jewel can actually give
+    on the passives in reach (a wish that stops being possible is struck
+    through). Uses Path of Building's timeless jewel tables (MIT): the Windows
+    app ships with them; the web version downloads them from PoB's
+    repository once (about 33 MB) and keeps them in the browser.
   - **Items**: laid out like the in-game character screen (gear around the
     character, flasks, grafts and Wickerman, jewels); hover a slot for the item
     tooltip, click it to edit. Slots show the item's in-game picture.
@@ -96,9 +99,8 @@ Rebuild it with `npm run build:html`.
     Touch, untagged implicit/explicit magnitudes (Nebulis), timeless jewel
     keystone swaps and Unnatural Instinct, jewels in Voices' sockets, The
     Adorned, Forbidden Flesh + Flame. Glorious Vanity's Vaal stats come from
-    Path of Building's own lookup table, downloaded once (22 MB, from PoB's
-    GitHub repository) the first time a build has the jewel; the desktop app
-    keeps it in its data folder. Other timeless jewels only swap the keystone.
+    Path of Building's own lookup table (bundled with the Windows app; the
+    web version downloads it once and keeps it in the browser). Other timeless jewels only swap the keystone.
   - Basic on purpose: triggers, totem/trap/mine counts, minion damage and
     conditional bonuses ("while on low life", "if you've killed
     recently") aren't counted. Flasks and

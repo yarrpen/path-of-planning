@@ -8,8 +8,59 @@
 (function (global) {
   'use strict';
   const PARTS = 5;
-  const BASE = 'https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/master/src/Data/TimelessJewelData/GloriousVanity.zip.part';
-  const urls = () => Array.from({ length: PARTS }, (_, i) => BASE + i);
+  // pinned to the PoB commit game.js was extracted from, so the tables and
+  // the index data always match
+  const REF = () => (((global.GAME_DATA || {}).timeless || {}).ref) || 'master';
+  const DIR = () => `https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/${REF()}/src/Data/TimelessJewelData/`;
+  const GV_FILES = Array.from({ length: PARTS }, (_, i) => 'GloriousVanity.zip.part' + i);
+  const urls = () => GV_FILES.map(f => DIR() + f);
+  const FILES = { 2: 'LethalPride', 3: 'BrutalRestraint', 4: 'MilitantFaith', 5: 'ElegantHubris', 6: 'HeroicTragedy' };
+  const ALL_FILES = GV_FILES.concat(Object.values(FILES).map(f => f + '.zip'));
+
+  // One table file (compressed bytes). The desktop app has them bundled (or
+  // downloads once into its data folder); the web page keeps a copy in the
+  // browser (IndexedDB) after the first download.
+  function idb() {
+    return new Promise((res, rej) => {
+      try {
+        const r = indexedDB.open('path-of-planning-timeless', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('files');
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      } catch (e) { rej(e); }
+    });
+  }
+  async function idbGet(key) {
+    try { const db = await idb(); return await new Promise(res => { const q = db.transaction('files').objectStore('files').get(key); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; }
+  }
+  async function idbPut(key, val) {
+    try { const db = await idb(); await new Promise(res => { const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').put(val, key); tx.oncomplete = res; tx.onerror = res; }); } catch (e) { /* no storage here: just don't keep it */ }
+  }
+  const fileCache = {};
+  function getFile(name) {
+    if (!fileCache[name]) fileCache[name] = (async () => {
+      if (global.overlayApi && global.overlayApi.tjFile) {
+        const r = await global.overlayApi.tjFile(name);
+        if (!r || !r.ok) throw new Error((r && r.error) || 'could not load ' + name);
+        return new Uint8Array(r.data);
+      }
+      const key = REF() + '/' + name;
+      const have = await idbGet(key);
+      if (have) return new Uint8Array(have);
+      const r = await fetch(DIR() + name);
+      if (!r.ok) throw new Error('download failed: ' + r.status);
+      const buf = await r.arrayBuffer();
+      await idbPut(key, buf);
+      return new Uint8Array(buf);
+    })().catch(e => { delete fileCache[name]; throw e; });
+    return fileCache[name];
+  }
+  const inflate = async parts => new Uint8Array(await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  // are all tables already here (bundled or kept from an earlier download)?
+  async function tablesLocal() {
+    if (global.overlayApi && global.overlayApi.tjFile) return true;
+    for (const f of ALL_FILES) if (!(await idbGet(REF() + '/' + f))) return false;
+    return true;
+  }
 
   // raw table -> reader(seed, nodeId) -> byte list (PoB's readLUT for type 1)
   function reader(raw, gv) {
@@ -91,10 +142,8 @@
   async function loadInPage(gv) {
     if (!pagePromise) pagePromise = (async () => {
       const parts = [];
-      for (const u of urls()) { const r = await fetch(u); if (!r.ok) throw new Error('download failed: ' + r.status); parts.push(new Uint8Array(await r.arrayBuffer())); }
-      const blob = new Blob(parts);
-      const raw = new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-      return reader(raw, gv);
+      for (const f of GV_FILES) parts.push(await getFile(f));
+      return reader(await inflate(parts), gv);
     })();
     try { return await pagePromise; } catch (e) { pagePromise = null; throw e; }
   }
@@ -115,16 +164,12 @@
   // ---------------- timeless jewel finder ----------------
   // The other timeless jewels: one byte per notable per seed (PoB's
   // LethalPride.zip etc., MIT), downloaded from PoB's repository on demand.
-  const DIR = 'https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding/master/src/Data/TimelessJewelData/';
-  const FILES = { 2: 'LethalPride', 3: 'BrutalRestraint', 4: 'MilitantFaith', 5: 'ElegantHubris', 6: 'HeroicTragedy' };
   const KIND = { 1: 'vaal', 2: 'karui', 3: 'maraketh', 4: 'templar', 5: 'eternal', 6: 'kalguur' };
   const ATTRS = ['Dexterity', 'Intelligence', 'Strength'];
   const smallCache = {};
   function loadSmall(type) {
     if (!smallCache[type]) smallCache[type] = (async () => {
-      const r = await fetch(DIR + FILES[type] + '.zip');
-      if (!r.ok) throw new Error('download failed: ' + r.status);
-      return new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+      return inflate([await getFile(FILES[type] + '.zip')]);
     })().catch(e => { delete smallCache[type]; throw e; });
     return smallCache[type];
   }
@@ -140,8 +185,9 @@
     for (const id of ids) out[id] = read.scan(id);
     return out;
   }
-  const keyOf = l => l.replace(/-?\d+(?:\.\d+)?/g, '#');
-  const valOf = l => { const m = l.match(/-?\d+(?:\.\d+)?/); return m ? Math.abs(Number(m[0])) : 1; };
+  const RANGE = /\((-?[\d.]+)-(-?[\d.]+)\)/g;
+  const keyOf = l => l.replace(RANGE, '$2').replace(/-?\d+(?:\.\d+)?/g, '#');
+  const valOf = l => { l = l.replace(RANGE, '$2'); const m = l.match(/-?\d+(?:\.\d+)?/); return m ? Math.abs(Number(m[0])) : 1; };
 
   // What one jewel does to one node: { name, sd } or null (unchanged).
   //   T: GAME_DATA.timeless; node: { id, type, name, sd }; src: the table
@@ -177,21 +223,38 @@
     if (kind === 'eternal') return { name: node.name, sd: [] };
     return null;
   }
-  // Every line a jewel type can put on passives (for the wish list search).
-  function possibleLines(T, types) {
-    const keys = new Map();   // key -> { key, sample, kinds:Set }
-    const add = (l, type) => { l = l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '$2'); const k = keyOf(l); if (!keys.has(k)) keys.set(k, { key: k, sample: l, types: new Set() }); keys.get(k).types.add(type); };
+  // Every line the given jewels can put on passives, for the wish list.
+  // has: which kinds of passive are in reach ({ notable, small, attr,
+  // keystone }; all when left out). conquerors: { type: [{ keystone }] }.
+  // Built from T.outcomes (what PoB's tables can actually give), so a stat
+  // no ticked jewel can give here is never offered.
+  function possibleLines(T, types, has, conquerors) {
+    has = has || { notable: true, small: true, attr: true, keystone: true };
+    const gv = T.gv, A = gv.additionsCount;
+    const keys = new Map();   // key -> { key, sample, types:Set }
+    const add = (l, type, key) => { l = l.replace(RANGE, '$2'); const k = key || keyOf(l); if (!keys.has(k)) keys.set(k, { key: k, sample: l, types: new Set() }); keys.get(k).types.add(type); };
+    const code = (x, type) => { const sd = x >= A ? (gv.nodes[x - A] || {}).sd : (gv.adds[x] || {}).sd; for (const l of sd || []) add(l, type); };
     for (const type of types) {
-      const kind = KIND[type];
-      for (const n of T.gv.nodes) if (n && n.id && n.id.startsWith(kind + '_')) for (const l of n.sd) add(l, type);
-      if (type === 1 || type === 2 || type === 3) {
-        // additions: GV's vaal ones, Lethal Pride / Brutal Restraint's own
-        for (const a of T.gv.adds) if (a) for (const l of a.sd) add(l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '$2'), type);
+      const kind = KIND[type], oc = (T.outcomes || {})[type];
+      if (oc) {
+        if (has.notable) for (const x of oc.n) code(x, type);
+        if (has.small || has.attr) for (const x of oc.s) code(x, type);
+      } else if (has.notable) {
+        for (const n of gv.nodes) if (n && n.id && n.id.startsWith(kind + '_') && !/_keystone_/.test(n.id)) for (const l of n.sd) add(l, type);
       }
-      if (kind === 'karui') add('+4 to Strength', type);
-      if (kind === 'maraketh') add('+4 to Dexterity', type);
-      if (kind === 'kalguur') add('2% increased Ward', type);
-      if (kind === 'templar') add('+5 to Devotion', type);
+      if (has.small || has.attr) {
+        if (kind === 'karui') add('+4 to Strength', type);
+        if (kind === 'maraketh') add('+4 to Dexterity', type);
+        if (kind === 'kalguur') add('2% increased Ward', type);
+      }
+      if (kind === 'templar') {
+        if (has.small) add('+5 to Devotion', type);
+        if (has.attr) { const d = gv.nodes.find(n => n && n.id === 'templar_devotion_node'); if (d) for (const l of d.sd) add(l, type); }
+      }
+      if (has.keystone) for (const c of (conquerors && conquerors[type]) || []) if (c.keystone) {
+        for (const l of c.keystone.sd) add(l, type);
+        add('Keystone: ' + c.keystone.name, type, 'name:' + c.keystone.name);
+      }
     }
     return [...keys.values()];
   }
@@ -269,7 +332,7 @@
     return out;
   }
 
-  const api = { urls, reader, nodeLines, lookup, find, changes, possibleLines, keyOf, KIND, loadSmall };
+  const api = { urls, reader, nodeLines, lookup, find, changes, possibleLines, keyOf, KIND, loadSmall, tablesLocal, ALL_FILES, DIR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.Timeless = api;
 })(typeof window !== 'undefined' ? window : globalThis);

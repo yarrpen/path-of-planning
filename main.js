@@ -307,25 +307,40 @@ ipcMain.handle('pob:fetch', async (_e, url) => {
     return { ok: true, text: text.slice(0, 5000000) };
   } catch (e) { return { ok: false, error: e.message }; }
 });
-// Glorious Vanity lookup table (PoB's, ~22 MB): downloaded once when a build
-// has the jewel, kept in the data folder, read here; the page gets only the
-// few bytes per node it asks for.
+// Timeless jewel lookup tables (PoB's, MIT): bundled with the app in
+// timeless/ (the release build downloads them), otherwise downloaded once
+// into the data folder. The page gets small tables whole; Glorious Vanity
+// (~50 MB raw) stays here and the page asks for the bytes it needs.
+async function tjFile(name) {
+  require('./src/data/game.js');
+  const T = require('./src/timeless.js');
+  if (!T.ALL_FILES.includes(name)) throw new Error('unknown table ' + name);
+  const bundled = path.join(__dirname, 'timeless', name);
+  if (fs.existsSync(bundled)) return fs.readFileSync(bundled);
+  const dir = path.join(app.getPath('userData'), 'timeless'), file = path.join(dir, name);
+  if (fs.existsSync(file)) return fs.readFileSync(file);
+  const r = await net.fetch(T.DIR() + name);
+  if (!r.ok) throw new Error('download failed: ' + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, buf);
+  return buf;
+}
+ipcMain.handle('tj:file', async (_e, name) => {
+  try { return { ok: true, data: new Uint8Array(await tjFile(String(name))) }; } catch (e) { return { ok: false, error: e.message }; }
+});
 let gvReader = null;
 async function gvLoad() {
     if (!gvReader) {
       require('./src/data/game.js');
       const T = require('./src/timeless.js');
       const gv = globalThis.GAME_DATA.timeless.gv;
-      const cache = path.join(app.getPath('userData'), 'GloriousVanity.bin');
-      let raw;
-      if (fs.existsSync(cache)) raw = fs.readFileSync(cache);
-      else {
-        const parts = [];
-        for (const u of T.urls()) { const r = await net.fetch(u); if (!r.ok) throw new Error('download failed: ' + r.status); parts.push(Buffer.from(await r.arrayBuffer())); }
-        raw = require('zlib').inflateSync(Buffer.concat(parts));
-        fs.writeFileSync(cache, raw);
-      }
+      const parts = [];
+      for (const f of T.ALL_FILES.filter(f => f.startsWith('GloriousVanity'))) parts.push(await tjFile(f));
+      const raw = require('zlib').inflateSync(Buffer.concat(parts));
       gvReader = T.reader(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), gv);
+      // older versions kept the unpacked table (~50 MB) in the data folder
+      try { fs.unlinkSync(path.join(app.getPath('userData'), 'GloriousVanity.bin')); } catch (e) { /* not there */ }
     }
     return gvReader;
 }

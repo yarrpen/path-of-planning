@@ -1714,7 +1714,7 @@
   }
   function tjScope() {
     const data = T().data, n = data.nodes[tj.sock];
-    const extra = Math.max(0, Math.min(10, Number($('tjExtra').value) || 0));
+    const extra = Math.max(1, Math.min(10, Number($('tjExtra').value) || 1));
     const inR = new Set();
     data.nodes.forEach((m, k) => { if (!m.asc && m.x !== undefined && (m.type === 'normal' || m.type === 'notable' || m.type === 'keystone') && Math.hypot(m.x - n.x, m.y - n.y) <= 1800) inR.add(k); });
     const cost = new Map();
@@ -1732,7 +1732,7 @@
     $('tjPanel').hidden = false;
     $('tjSock').textContent = '· ' + (T().data.nodes[i].name || 'socket');
     $('tjTypes').innerHTML = Object.entries(TJ_NAMES).map(([t, nm]) => `<label><input type="checkbox" value="${t}"${tj.types.has(+t) ? ' checked' : ''}> ${escHtml(nm)}</label>`).join('');
-    $('tjTypes').querySelectorAll('input').forEach(b => b.onchange = () => { if (b.checked) tj.types.add(+b.value); else tj.types.delete(+b.value); });
+    $('tjTypes').querySelectorAll('input').forEach(b => b.onchange = () => { if (b.checked) tj.types.add(+b.value); else tj.types.delete(+b.value); tjRenderWishes(); });
     tjRenderScope(); tjRenderWishes();
     $('tjResults').innerHTML = ''; $('tjStatus').textContent = '';
     radiusPreview = { i, text: 'Radius: Large' }; dirty = true;
@@ -1745,28 +1745,42 @@
   function tjRenderWishes() {
     const box = $('tjWishes');
     box.innerHTML = tj.wishes.length ? '' : '<div class="muted small">Add the stats you want. Mark a must-have to rule out jewels without it; weights rank the rest.</div>';
+    const can = new Set(tjPossible().map(c => c.key));
     tj.wishes.forEach((w, k) => {
       const d = document.createElement('div'); d.className = 'tjWishRow';
-      d.innerHTML = `<span class="t">${escHtml(w.sample)}</span><label class="small"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><select title="Weight">${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="link" title="Remove">&times;</button>`;
+      const no = !can.has(w.key);
+      d.innerHTML = `<span class="t${no ? ' no' : ''}"${no ? ' title="No ticked jewel can give this on the passives in reach"' : ''}>${escHtml(w.sample)}${no ? ' <span class="muted small">(not possible here)</span>' : ''}</span><label class="small"><input type="checkbox"${w.must ? ' checked' : ''}> must</label><select title="Weight">${[1, 2, 3, 5, 10].map(v => `<option${v === w.weight ? ' selected' : ''}>${v}</option>`).join('')}</select><button class="link" title="Remove">&times;</button>`;
       d.querySelector('input').onchange = e => { w.must = e.target.checked; };
       d.querySelector('select').onchange = e => { w.weight = Number(e.target.value); };
       d.querySelector('button').onclick = () => { tj.wishes.splice(k, 1); tjRenderWishes(); };
       box.appendChild(d);
     });
   }
-  let tjCands = null;
+  // What the ticked jewels can give on the passives in reach right now
+  // (notables / small / attribute passives / keystones in the scope).
+  let tjCands = null, tjCandsKey = '';
+  const TJ_ATTRS = ['Strength', 'Dexterity', 'Intelligence'];
+  function tjPossible() {
+    const T0 = TLD(); if (!T0 || tj.sock === null) return [];
+    const sc = tjScope(), types = [...tj.types].sort();
+    const has = { notable: sc.some(x => x.type === 'notable'), keystone: sc.some(x => x.type === 'keystone'),
+      attr: sc.some(x => x.type === 'normal' && TJ_ATTRS.includes(x.name)), small: sc.some(x => x.type === 'normal' && !TJ_ATTRS.includes(x.name)) };
+    const key = types.join() + JSON.stringify(has);
+    if (!tjCands || key !== tjCandsKey) {
+      const conquerors = {}; for (const t of types) conquerors[t] = tjConquerors(t);
+      tjCands = Timeless.possibleLines(T0, types, has, conquerors); tjCandsKey = key;
+    }
+    return tjCands;
+  }
   function tjSuggest() {
     const T0 = TLD(); if (!T0) return;
-    if (!tjCands) {
-      tjCands = Timeless.possibleLines(T0, [1, 2, 3, 4, 5, 6]);
-      for (const ks of Object.values(T0.keystones)) tjCands.push({ key: 'name:' + ks.name, sample: 'Keystone: ' + ks.name, types: new Set() });
-    }
+    const cands = tjPossible();
     const q = $('tjWish').value.trim().toLowerCase();
     const words = q.split(/\s+/).filter(Boolean);
     const box = $('tjWishList');
-    const list = tjCands.filter(c => words.every(w => c.sample.toLowerCase().includes(w)) && !tj.wishes.some(x => x.key === c.key)).slice(0, 50);
+    const list = cands.filter(c => words.every(w => c.sample.toLowerCase().includes(w)) && !tj.wishes.some(x => x.key === c.key)).slice(0, 50);
     box.hidden = false;
-    box.innerHTML = list.length ? list.map((c, k) => `<div class="uItem" data-k="${k}"><span>${escHtml(c.sample.replace(/\d+(\.\d+)?/g, '#'))}</span></div>`).join('') : '<div class="muted small uEmpty">Nothing matches</div>';
+    box.innerHTML = list.length ? list.map((c, k) => `<div class="uItem" data-k="${k}"><span>${escHtml(c.sample.replace(/\d+(\.\d+)?/g, '#'))}</span></div>`).join('') : `<div class="muted small uEmpty">${cands.length ? 'No ticked jewel can give that here' : 'Nothing in reach: allocate or plan passives near this socket, or raise the points away'}</div>`;
     box.querySelectorAll('.uItem').forEach(el => {
       el.onmousedown = e => e.preventDefault();
       el.onclick = () => { const c = list[+el.dataset.k]; tj.wishes.push({ key: c.key, sample: c.sample.replace(/\d+(\.\d+)?/g, '#'), weight: 1, must: false }); $('tjWish').value = ''; box.hidden = true; tjRenderWishes(); };
@@ -1780,7 +1794,7 @@
     const types = [...tj.types].sort();
     if (!types.length) { $('tjStatus').textContent = 'Pick at least one jewel.'; return; }
     const conquerors = {}; for (const t of types) conquerors[t] = tjConquerors(t);
-    $('tjStatus').textContent = 'Downloading PoB\'s lookup tables...'; $('tjResults').innerHTML = '';
+    $('tjStatus').textContent = (await Timeless.tablesLocal()) ? 'Loading tables...' : 'Downloading PoB\'s lookup tables (once; kept for next time)...'; $('tjResults').innerHTML = '';
     try {
       const res = await Timeless.find(TLD(), { types, nodes, conquerors, wishes: tj.wishes, keep: 60,
         onProgress: f => { if (run === tj.run) $('tjStatus').textContent = `Searching... ${Math.round(f * 100)}%`; }, cancelled: () => run !== tj.run });
@@ -1836,7 +1850,7 @@
   function closeTimelessFinder() { tj.run++; $('tjPanel').hidden = true; tj.sock = null; tj.preview = null; radiusPreview = null; dirty = true; }
   $('tjClose').onclick = closeTimelessFinder;
   $('tjGo').onclick = tjRun;
-  $('tjExtra').oninput = tjRenderScope;
+  $('tjExtra').oninput = () => { tjRenderScope(); tjRenderWishes(); };
   $('tjWish').oninput = tjSuggest;
   $('tjWish').onfocus = tjSuggest;
   $('tjWish').onblur = () => setTimeout(() => { $('tjWishList').hidden = true; }, 150);

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('overlayApi', {
   fetchPob: url => ipcRenderer.invoke('pob:fetch', url),
   gvLookup: (seed, ids) => ipcRenderer.invoke('gv:lookup', seed, ids),
   gvScan: ids => ipcRenderer.invoke('gv:scan', ids),
+  tjFile: name => ipcRenderer.invoke('tj:file', name),
   setMoveMode: on => ipcRenderer.send('overlay:move', on),
   status: () => ipcRenderer.invoke('overlay:status'),
   align: () => ipcRenderer.send('overlay:align-mode'),

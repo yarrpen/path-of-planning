@@ -297,6 +297,41 @@ const timeless = { conquerors: {}, keystones: {} };
   const names = tbl('timelessJewelTypes'), mins = tbl('timelessJewelSeedMin'), maxs = tbl('timelessJewelSeedMax');
   timeless.types = {};
   for (const k of Object.keys(names)) if (+k <= 6) timeless.types[k] = { name: names[k], seedMin: eval(mins[k]), seedMax: eval(maxs[k]) };
+  // Which outcomes each jewel can give at all (the finder only offers stats
+  // these can produce): ids >= additionsCount are replacement nodes, lower
+  // ones additions. Every notable can get every outcome of its jewel (and
+  // for GV every small passive every small outcome), so one list per kind.
+  {
+    const zlib = require('zlib');
+    const TD = path.join(POB, 'Data', 'TimelessJewelData');
+    const A = timeless.gv.additionsCount, gv = timeless.gv;
+    const FILES = { 2: 'LethalPride', 3: 'BrutalRestraint', 4: 'MilitantFaith', 5: 'ElegantHubris', 6: 'HeroicTragedy' };
+    timeless.outcomes = {};
+    for (const [t, f] of Object.entries(FILES)) {
+      const raw = zlib.inflateSync(fs.readFileSync(path.join(TD, f + '.zip')));
+      const ty = timeless.types[t], ss = ty.seedMax - ty.seedMin + 1, l2g = l2gAll[t] || {}, s = new Set();
+      for (let i = 0; i < raw.length && i < gv.sizeNotable * ss; i++) { let x = raw[i]; if (l2g[x] !== undefined) x = l2g[x]; s.add(x); }
+      timeless.outcomes[t] = { n: [...s].sort((a, b) => a - b), s: [] };
+    }
+    const parts = []; for (let i = 0; fs.existsSync(path.join(TD, 'GloriousVanity.zip.part' + i)); i++) parts.push(fs.readFileSync(path.join(TD, 'GloriousVanity.zip.part' + i)));
+    const raw = zlib.inflateSync(Buffer.concat(parts));
+    const ss = gv.seedMax - gv.seedMin + 1, conv = v => gv.l2g[v] !== undefined ? gv.l2g[v] : v;
+    const n = new Set(), sm = new Set();
+    let off = gv.size * ss;
+    for (const [, [index, size]] of Object.entries(gv.idx).sort((a, b) => a[1][0] - b[1][0])) {
+      let p = off;
+      for (let so = 0; so < ss; so++) {
+        const len = raw[index * ss + so], b = raw.subarray(p, p + len); p += len;
+        if (!len) continue;
+        if (index >= gv.sizeNotable) sm.add(conv(b[0]));
+        else if (len === 2 || len === 3) n.add(conv(b[0]));
+        else if (len === 6 || len === 8) { let bias = 0; for (let i = 0; i < len / 2; i++) { n.add(conv(b[i])); bias += conv(b[i]) <= 21 ? 1 : -1; } n.add(A + (bias >= 0 ? 76 : 77)); }
+      }
+      off += size;
+    }
+    timeless.outcomes[1] = { n: [...n].sort((a, b) => a - b), s: [...sm].sort((a, b) => a - b) };
+    try { timeless.ref = require('child_process').execSync('git rev-parse HEAD', { cwd: POB }).toString().trim(); } catch (e) { timeless.ref = 'master'; }
+  }
   const mp = fs.readFileSync(path.join(POB, 'Modules', 'ModParser.lua'), 'utf8');
   for (const m of mp.matchAll(/\["(\w+)"\]\s*=\s*\{\s*id = "?(\w+)"?, type = "(\w+)" \}/g)) timeless.conquerors[m[1]] = m[3] + '_keystone_' + m[2];
 }
