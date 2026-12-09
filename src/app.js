@@ -332,6 +332,38 @@
       ctx.setLineDash([]);
     }
   }
+
+  // Jewel pictures in their sockets (GGG's item art, like the Items slots).
+  const artImgs = new Map();
+  function artImage(url) {
+    let e = artImgs.get(url);
+    if (!e) {
+      e = { img: new Image(), ok: false };
+      e.img.referrerPolicy = 'no-referrer';
+      e.img.onload = () => { e.ok = true; dirty = true; };
+      e.img.src = url;
+      artImgs.set(url, e);
+    }
+    return e.ok ? e.img : null;
+  }
+  function drawJewelArt(px) {
+    if (state.kind !== 'passive' || !window.BuildPanel) return;
+    const data = T().data, items = ((S().build || {}).socketItems) || {};
+    for (const id of Object.keys(items)) {
+      const i = idxOf(Number(id));
+      if (i === undefined) continue;
+      const n = data.nodes[i];
+      const r = radiusOf(data, n);
+      if (r * view.scale < 5) continue;   // too small to see
+      const it = BuildPanel.socketItem(id);
+      const img = it && it.art && artImage(it.art);
+      if (!img) continue;
+      const s = r * 1.25, w = img.naturalWidth || 1, h = img.naturalHeight || 1, k = s / Math.max(w, h);
+      ctx.globalAlpha = allocated.has(i) ? 1 : 0.55;
+      ctx.drawImage(img, n.x - w * k / 2, n.y - h * k / 2, w * k, h * k);
+      ctx.globalAlpha = 1;
+    }
+  }
   function draw() {
     const { data, edgeGeo } = T();
     const dpr = window.devicePixelRatio || 1;
@@ -450,6 +482,7 @@
       ctx.stroke();
       decorate(i, n, r);
     }
+    drawJewelArt(px);
     function decorate(i, n, r) {
       if (targets.has(i)) ring(n.x, n.y, r + Math.max(18, 3 * px), '#ff8a3d', Math.max(14, 2.5 * px));
       if (matches.has(i)) { ctx.globalAlpha = 1; ring(n.x, n.y, r + Math.max(45, 7 * px), searchClose.has(i) ? '#ffb02d' : '#ff2d2d', Math.max(16, 3 * px)); }
