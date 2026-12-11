@@ -99,7 +99,7 @@
       ctx.stroke();
       ctx.fillStyle = 'rgba(120, 200, 255, 0.8)';
       for (const n of data.nodes) {
-        if (n.type === 'label') continue;
+        if (n.type === 'label' || n.asc !== undefined) continue;   // ascendancies sit in their own panel in game
         const r = (n.type === 'keystone' ? 6 : n.type === 'notable' || n.type === 'start' ? 4.5 : 2.5) * px;
         ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
       }
@@ -240,7 +240,7 @@
     }
     document.body.classList.toggle('align', !!d.alignMode);
     document.getElementById('help').hidden = !d.alignMode || !!calib;
-    document.getElementById('helpTree').textContent = d.kind === 'atlas' ? 'atlas tree' : d.kind === 'poe2' ? 'PoE2 passive tree' : 'passive tree';
+    document.getElementById('helpTree').textContent = d.label || (d.kind === 'atlas' ? 'atlas tree' : 'passive tree');
     for (const k of ['snap', 'align']) for (const el of document.querySelectorAll('.hk-' + k)) {
       const v = (d.hotkeys || {})[k];
       el.textContent = v ? v.replace('CommandOrControl', 'Ctrl') : '(unbound)';
@@ -438,7 +438,7 @@
       pending = null;
       try { worker.terminate(); } catch (e) { /* ignore */ }
       startWorker();
-      if (!quiet) say(`Couldn't find the tree in time. Open the passive or atlas tree in game and try ${hkName('snap')} again, or line it up by hand (${hkName('align')}).`, 7000);
+      if (!quiet) say(`Couldn't find the ${d && d.label || 'tree'} in time. Open it in game and try ${hkName('snap')} again, or line it up by hand (${hkName('align')}).`, 7000);
     }, quiet ? 6000 : 30000);
   }
   // ---------- zoom calibration (all by hand) ----------
@@ -670,7 +670,7 @@
     jobId++;
     pending = { id: jobId, sf, kind: d.kind, quiet, cap };
     armWatchdog(quiet);
-    if (!quiet && !prior) say(`Finding the ${d.kind === 'atlas' ? 'atlas' : 'passive'} tree on screen (first snap searches every zoom, up to ~15 s)...`);
+    if (!quiet && !prior) say(`Finding the ${d.label || 'tree'} on screen (first snap searches every zoom, up to ~15 s)...`);
     const bytes = img.bitmap instanceof Uint8Array ? img.bitmap : new Uint8Array(img.bitmap);
     // a press on a node or on the game's UI doesn't pan the tree, but looks
     // the same to the mouse hook: also check "the drag didn't move anything"

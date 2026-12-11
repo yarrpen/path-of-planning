@@ -122,12 +122,21 @@
   // ---------- the tree as a sketch ----------
   function treeModel(data) {
     const segs = [];   // [x1, y1, x2, y2] in tree units (arcs as short chords)
+    let arcs = null;
+    if (data.edgeArcs) {
+      arcs = new Map();
+      data.edges.forEach(([a, b], k) => { const c = data.edgeArcs[k]; if (c) arcs.set(Math.min(a, b) * 100000 + Math.max(a, b), c); });
+    }
     for (const [a, b, gate] of data.edges) {
       if (gate) continue;
       const A = data.nodes[a], B = data.nodes[b];
       if (A.type === 'mastery' || B.type === 'mastery' || A.type === 'label' || B.type === 'label') continue;
-      if (A.g === B.g && A.o === B.o && A.o > 0) {
-        const g = data.groups[A.g], r = data.radii[A.o];
+      if (A.asc !== undefined || B.asc !== undefined) continue;
+      // PoE2 data lists each curved edge's arc centre; PoE1 arcs follow the orbit
+      const c = arcs && arcs.get(Math.min(a, b) * 100000 + Math.max(a, b));
+      if (c || (A.g === B.g && A.o === B.o && A.o > 0)) {
+        const g = c ? { x: c[0], y: c[1] } : data.groups[A.g];
+        const r = c ? Math.hypot(A.x - c[0], A.y - c[1]) : data.radii[A.o];
         const a1 = Math.atan2(A.y - g.y, A.x - g.x);
         let d = Math.atan2(B.y - g.y, B.x - g.x) - a1;
         while (d > Math.PI) d -= 2 * Math.PI;
@@ -142,7 +151,9 @@
       } else segs.push([A.x, A.y, B.x, B.y]);
     }
     const RING = { normal: 26, notable: 38, keystone: 54, jewel: 38, gateway: 50, start: 60, mastery: 0, label: 0 };
-    const rings = data.nodes.filter(n => RING[n.type]).map(n => [n.x, n.y, RING[n.type]]);
+    // ascendancy nodes are left out: the planner draws them on a ring round
+    // the tree, while the game shows them in a separate panel
+    const rings = data.nodes.filter(n => RING[n.type] && n.asc === undefined).map(n => [n.x, n.y, RING[n.type]]);
     // points along the sketch for the fine search
     const samples = [];
     for (const [x1, y1, x2, y2] of segs) {
@@ -353,7 +364,14 @@
       if (opts.onProgress) opts.onProgress(cands.length);
     }
     cands.sort((a, b) => b.z - a.z);
-    cands = cands.slice(0, 10);
+    // the ten best, plus the best two of each zoom octave: on a big tree far
+    // zoomed out, closer zooms can crowd the true placement out of the top ten
+    const keep = new Set(cands.slice(0, 10)), perBand = {};
+    for (const c of cands) {
+      const band = Math.floor(Math.log2(c.s));
+      if ((perBand[band] = (perBand[band] || 0) + 1) <= 2) keep.add(c);
+    }
+    cands = cands.filter(c => keep.has(c));
     const refined = cands.map(c => refine(model, fine, c)).sort((a, b) => b.score - a.score);
     const best = refined[0];
     if (!best || best.score <= 0) return { ok: false, reason: 'no candidates', ms: Date.now() - t0 };

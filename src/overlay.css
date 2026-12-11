@@ -30,3 +30,4 @@ li.next .sub { white-space: normal; }
 
 #foot .keys { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
 #foot .keys span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#notice { margin: 6px 0 2px; padding: 5px 8px; border-left: 3px solid #e0b45c; background: rgba(224, 180, 92, 0.12); font-size: 12px; }

@@ -293,7 +293,13 @@ The lineup is saved for each tree.
   Clicking a step's numbered target ticks the whole step off. This needs the path lined up with the game; turn it off with
   "Tick steps off when I click their node" in the planner.
 - **Ctrl+Shift+N** marks the next step done, **Ctrl+Shift+B** undoes the last one.
-- **Ctrl+Shift+T** switches between the passive and atlas plan.
+- The overlay follows the game picked in the planner: in **PoE 1** mode it shows
+  the PoE 1 passive or atlas tree, in **PoE 2** mode the PoE 2 passive tree.
+  Switching PoE 1 / PoE 2 (or passive / atlas) in the planner switches the
+  overlay with it, and each tree keeps its own lineup and progress.
+- **Ctrl+Shift+T** switches between the passive and atlas plan of that game.
+  PoE 2 has no atlas tree in the planner yet (GGG hasn't published its data),
+  so in PoE 2 mode the overlay says so instead.
 - **Hotkey settings** in the planner lets you change any of these keys. The
   overlay's step list and the planner always show the current keys.
 - **Ctrl+Shift+S** snaps the path drawing onto the game from a screenshot.
