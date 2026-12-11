@@ -3,6 +3,7 @@
 // Usage: node scripts/build-data.js
 const fs = require('fs');
 const path = require('path');
+const { layoutRing } = require('./asc-layout');
 
 const ROOT = path.join(__dirname, '..');
 // Bloodlines Path of Building also hides: no longer obtainable.
@@ -113,10 +114,11 @@ function convert(file, kind, version) {
     if (!grp[o.g]) grp[o.g] = { x: groups[o.g].x, y: groups[o.g].y };
   }
   // Ascendancy trees: the game shows them in their own window. Here every
-  // ascendancy and Bloodline stays where the export puts it (round the
-  // outside of the tree), so all of them show at once like Path of Building;
-  // only the chosen ones can be allocated. Bubbles are centred on the
-  // ascendancy's start node, like the game's ascendancy art.
+  // ascendancy and Bloodline is shown at once, like Path of Building, in
+  // equal bubbles on a ring round the tree (scripts/asc-layout.js), each class's
+  // ascendancies on its side and the Bloodlines together; only the chosen ones
+  // can be allocated. Bubbles are centred on the ascendancy's start node, like
+  // the game's ascendancy art.
   let ascendancies;
   let bounds = [src.min_x, src.min_y, src.max_x, src.max_y];
   if (kind === 'passive') {
@@ -126,16 +128,27 @@ function convert(file, kind, version) {
     const bloodlineOf = {};
     (src.alternate_ascendancies || []).forEach((a, i) => { bloodlineOf[a.id] = { index: i + 1, name: a.name }; });
     const names = [...new Set(out.filter(o => o.asc).map(o => o.asc))];
-    for (const name of names) {
-      const list = out.filter(o => o.asc === name);
-      const start = list.find(o => o.type === 'ascStart');
-      const bl = bloodlineOf[name];
-      const [cx, cy] = [start.x, start.y];
-      const radius = Math.max(...list.map(o => Math.hypot(o.x - cx, o.y - cy))) + 120;
-      const info = bl ? { id: name, name: bl.name, bloodline: true, index: bl.index }
-        : { id: name, name: (classOf[name] || {}).name || name, cls: (classOf[name] || {}).cls, index: (classOf[name] || {}).index };
-      info.start = index.get(String(start.id));
-      info.x = cx; info.y = cy; info.r = Math.round(radius);
+    const main = out.filter(o => !o.asc);
+    const list = names.map(name => {
+      const nodes = out.filter(o => o.asc === name);
+      const start = nodes.find(o => o.type === 'ascStart');
+      const bl = bloodlineOf[name], c = classOf[name] || {};
+      return { id: name, cx: start.x, cy: start.y, nodes, start, bl, c, group: bl ? 'bloodline' : c.cls, order: bl ? bl.index : c.index,
+        reach: Math.max(...nodes.map(o => Math.hypot(o.x - start.x, o.y - start.y))) };
+    });
+    const R = Math.round(Math.max(...list.map(a => a.reach)) + 120);
+    const moves = layoutRing(list, Math.max(...main.map(o => Math.hypot(o.x, o.y))), R);
+    for (const a of list) {
+      const [dx, dy] = moves.get(a.id);
+      const movedGroups = new Set();
+      for (const o of a.nodes) {
+        o.x = Math.round((o.x + dx) * 10) / 10; o.y = Math.round((o.y + dy) * 10) / 10;
+        if (!movedGroups.has(o.g)) { movedGroups.add(o.g); grp[o.g] = { x: groups[o.g].x + dx, y: groups[o.g].y + dy }; }
+      }
+      const info = a.bl ? { id: a.id, name: a.bl.name, bloodline: true, index: a.bl.index }
+        : { id: a.id, name: a.c.name || a.id, cls: a.c.cls, index: a.c.index };
+      info.start = index.get(String(a.start.id));
+      info.x = a.start.x; info.y = a.start.y; info.r = R;
       ascendancies.push(info);
     }
     ascendancies.sort((a, b) => (a.bloodline ? 1 : 0) - (b.bloodline ? 1 : 0) || (a.cls ?? 99) - (b.cls ?? 99) || a.index - b.index);

@@ -495,7 +495,8 @@
       if (!visible(n) || !n.name || !nodeShown(n)) continue;
       let show = false, font = '11px Segoe UI, sans-serif', color = '#c9ccd3';
       if (n.type === 'start') { show = true; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
-      else if (n.type === 'ascStart') { show = true; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
+      // ascendancy names: the chosen ones always, the rest once their bubbles are big enough not to collide
+      else if (n.type === 'ascStart') { show = !ascLocked(n) || ((T().ascInfo.get(n.asc) || {}).r || 0) * view.scale >= 45; font = 'bold 13px Segoe UI, sans-serif'; color = '#e0b45c'; }
       else if (n.type === 'label') { show = view.scale > 0.11; color = '#6b717d'; font = 'bold 12px Segoe UI, sans-serif'; }
       else if (n.type === 'keystone') { show = view.scale > 0.09; font = 'bold 11px Segoe UI, sans-serif'; color = '#cdb6ff'; }
       else if (n.type === 'notable' || n.type === 'gateway') show = view.scale > 0.16;
@@ -513,8 +514,8 @@
       ctx.fillText(label, sx, sy + r + 4);
     }
   }
-  // Every ascendancy and Bloodline sits in a round bubble round the tree (where
-  // the export puts it), with the game's ascendancy art behind it when it's
+  // Every ascendancy and Bloodline sits in an equal round bubble on a ring
+  // round the tree, with the game's ascendancy art behind it when it's
   // loaded. The ones that aren't chosen are dimmed.
   function ascSheet(id) {
     const sheets = T().data.sprites.sheets;
@@ -530,8 +531,11 @@
       const sh = ascSheet(id);
       const c = sh && sh.coords['Classes' + id];
       const img = c && sheetImage(sh.file);
-      const w = c ? c[2] / t.data.sprites.zoom : 0, h = c ? c[3] / t.data.sprites.zoom : 0;
-      const r = Math.max(a.r, Math.min(w, h) / 2 * 0.92);
+      // every bubble is the same size: the art is scaled so its circle fills it
+      // (PoE1's art has a frame round the circle: 0.92 of its size; PoE2's fills it)
+      const r = a.r;
+      const k = c ? 2 * r / ((t.data.ascArtFill || 0.92) * Math.min(c[2], c[3])) : 0;
+      const w = c ? c[2] * k : 0, h = c ? c[3] * k : 0;
       ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
       ctx.fillStyle = '#161a22'; ctx.fill();
       if (img && img.ready) {
