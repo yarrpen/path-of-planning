@@ -13,6 +13,7 @@
 // constraints, free nodes and nodes that grant passive points.
 const fs = require('fs');
 const path = require('path');
+const { layoutRing } = require('./asc-layout');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = process.argv[2];
@@ -116,25 +117,41 @@ for (const e of raw.edges) {
   edges.push(pair); edgeArcs.push(arc);
 }
 
-// ---- ascendancy bubbles: every ascendancy stays where the export puts it
-// (a ring around the tree), so all of them can be shown at once like Path
-// of Building does; only the chosen one can be allocated ----
+// ---- ascendancy bubbles: all of them shown at once, like Path of Building:
+// equal bubbles evenly spaced on a ring round the tree (scripts/asc-layout.js),
+// each on its class's side; only the chosen one can be allocated ----
 const main = out.filter(o => !o.asc);
-const minX = Math.min(...main.map(o => o.x)), maxX = Math.max(...main.map(o => o.x));
-const minY = Math.min(...main.map(o => o.y)), maxY = Math.max(...main.map(o => o.y));
+let minX = Math.min(...main.map(o => o.x)), maxX = Math.max(...main.map(o => o.x));
+let minY = Math.min(...main.map(o => o.y)), maxY = Math.max(...main.map(o => o.y));
 const ascendancies = [];
 const grp = {};
 for (const o of out) if (!grp[o.g]) grp[o.g] = { x: groups[o.g].x, y: groups[o.g].y };
-// each bubble is centred on its tree's bounding box
+// each tree goes in the middle of its bubble (by its bounding box)
 const middle = list => [(Math.min(...list.map(o => o.x)) + Math.max(...list.map(o => o.x))) / 2, (Math.min(...list.map(o => o.y)) + Math.max(...list.map(o => o.y))) / 2];
+const ascList = [];
 for (const [id, a] of Object.entries(ascOf)) {
   const list = out.filter(o => o.asc === id);
-  const start = list.find(o => o.type === 'ascStart');
-  if (!start) continue;
-  const [mx, my] = middle(list);
-  const radius = Math.max(...list.map(o => Math.hypot(o.x - mx, o.y - my))) + 80;
-  ascendancies.push({ id, name: a.name, cls: a.cls, index: a.index, start: index.get(String(start.id)), x: r1(mx), y: r1(my), r: Math.round(radius) });
+  if (!list.find(o => o.type === 'ascStart')) continue;
+  const [cx, cy] = middle(list);
+  ascList.push({ id, cx, cy, group: a.cls, order: a.index, list, reach: Math.max(...list.map(o => Math.hypot(o.x - cx, o.y - cy))) });
 }
+const bubbleR = Math.round(Math.max(...ascList.map(a => a.reach)) + 150);
+const treeR = Math.max(...main.map(o => Math.hypot(o.x, o.y)));
+const moves = layoutRing(ascList, treeR, bubbleR);
+const arcShift = new Map();
+for (const a of ascList) {
+  const [dx, dy] = moves.get(a.id);
+  const moved = new Set();
+  for (const o of a.list) {
+    o.x = r1(o.x + dx); o.y = r1(o.y + dy);
+    if (!moved.has(o.g)) { moved.add(o.g); grp[o.g] = { x: r1(groups[o.g].x + dx), y: r1(groups[o.g].y + dy) }; }
+  }
+  arcShift.set(a.id, [dx, dy]);
+  const info = ascOf[a.id];
+  const start = a.list.find(o => o.type === 'ascStart');
+  ascendancies.push({ id: a.id, name: info.name, cls: info.cls, index: info.index, start: index.get(String(start.id)), x: r1(a.cx + dx), y: r1(a.cy + dy), r: bubbleR });
+}
+ascEdges.forEach(([a], k) => { const sh = arcShift.get(out[a].asc); if (ascArcs[k] && sh) ascArcs[k] = [r1(ascArcs[k][0] + sh[0]), r1(ascArcs[k][1] + sh[1])]; });
 ascendancies.sort((a, b) => a.cls - b.cls || a.index - b.index);
 
 // ---- overrides: some passives change per class; attribute nodes pick one of three ----
@@ -176,6 +193,24 @@ for (const [json, file] of Object.entries(SHEET_FILES)) {
   }
   fs.copyFileSync(path.join(SRC, 'assets', file + '.webp'), path.join(ROOT, 'src', 'games', 'poe2', 'assets', 'poe2-' + file + '.webp'));
 }
+// ascendancy art: each class's background-<class> sheet holds Class0 (the
+// class) and Class1..N (its ascendancies, by index). The used frames are packed
+// at half size into one sheet (scripts/pack-asc-art.py).
+{
+  const frames = [];
+  for (const a of ascendancies) {
+    const cls = classes[a.cls].name.toLowerCase();
+    const meta = path.join(SRC, 'assets', `background-${cls}.json`);
+    if (!fs.existsSync(meta)) continue;
+    const f = JSON.parse(fs.readFileSync(meta, 'utf8')).frames[`class${classes[a.cls].name}:Class${a.index}`];
+    if (f) frames.push({ key: 'Classes' + a.id, file: path.join(SRC, 'assets', `background-${cls}.webp`), x: f.frame.x, y: f.frame.y, w: f.frame.w, h: f.frame.h });
+  }
+  if (frames.length) {
+    const outFile = path.join(ROOT, 'src', 'games', 'poe2', 'assets', 'poe2-ascendancy.webp');
+    const res = require('child_process').execFileSync('python3', ['-I', path.join(__dirname, 'pack-asc-art.py'), outFile], { input: JSON.stringify(frames), encoding: 'utf8' });
+    sheets.ascendancy = { file: 'poe2-ascendancy.webp', ...JSON.parse(res) };
+  }
+}
 const icons = [...used].sort();
 const iconIndex = new Map(icons.map((p, i) => [p, i]));
 for (const o of [...out, ...overrides]) if (o.ic !== undefined) o.ic = iconIndex.get(o.ic);
@@ -202,6 +237,8 @@ const data = {
   radii: [...radii].map(r => r || 0),
   bounds: [Math.min(minX, ...ascendancies.map(a => a.x - a.r)) - 400, Math.min(minY, ...ascendancies.map(a => a.y - a.r)) - 400, Math.max(maxX, ...ascendancies.map(a => a.x + a.r)) + 400, Math.max(maxY, ...ascendancies.map(a => a.y + a.r)) + 400],
   sprites: { zoom: 0.5, sheets },
+  // the ascendancy art's circle fills its frame
+  ascArtFill: 1,
   icons,
   ascendancies,
   ascEdges,

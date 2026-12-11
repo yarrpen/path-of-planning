@@ -28,7 +28,8 @@ Rebuild it with `npm run build:html`.
   and Bloodline (the ascendancies you get from pinnacle bosses: Aul, Farrul,
   Olroth, the Trialmaster's Chaos Bloodline, Catarina, Oshabi, the Nameless
   one, Lycia, Delirious, Breachlord, Saresh, Velka, Abyssal) is always shown
-  in its bubble round the tree, with the game's art; the ones you haven't
+  in an equal bubble on a ring round the tree (each class's ascendancies on
+  its side, the Bloodlines together), with the game's art; the ones you haven't
   picked are dimmed and locked. Click the chosen ones' nodes like any other: the path from the
   ascendancy's start is taken for you, "choose one" nodes (Ascendant,
   Reliquarian) keep one option, and the panel counts ascendancy points out of
@@ -339,8 +340,9 @@ tree only for now:
   ascendancies aren't offered yet. 1.0 adds the Duelist (Master at Arms,
   Knight) and Shadow (Assassin, Infiltrator); their third ascendancies have
   no name or data in GGG's export yet, so they aren't shown.
-- Every ascendancy is shown at once round the tree (where GGG's export puts
-  it), as in Path of Building; only the chosen one can be allocated. 1.0's
+- Every ascendancy is shown at once, as in Path of Building, with its art
+  from GGG's export (packed by `scripts/pack-asc-art.py`, needs Python +
+  Pillow); only the chosen one can be allocated. 1.0's
   "choose one" ascendancy notables (Lead the Crusade, Implanted Gems...) open
   a box with their options, like masteries.
 - **Weapon sets**: choose what clicks add to (both sets, set I or set II).

@@ -27,6 +27,10 @@ const names = data.ascendancies.map(a => a.name);
 for (const n of ['Master at Arms', 'Knight', 'Assassin', 'Infiltrator']) assert(names.includes(n), n);
 for (const a of data.ascendancies) assert(!data.nodes.some(n => !n.asc && Math.hypot(n.x - a.x, n.y - a.y) < a.r), a.name + ' clear of the tree');
 for (const a of data.ascendancies) for (const n of data.nodes.filter(n => n.asc === a.id)) assert(Math.hypot(n.x - a.x, n.y - a.y) < a.r, a.name + ' bubble holds its nodes');
+// equal bubbles that don't overlap, and art for every ascendancy
+assert(new Set(data.ascendancies.map(a => a.r)).size === 1, 'equal bubbles');
+for (const a of data.ascendancies) for (const b of data.ascendancies) if (a !== b) assert(Math.hypot(a.x - b.x, a.y - b.y) >= a.r + b.r, a.name + ' / ' + b.name + ' overlap');
+for (const a of data.ascendancies) assert(data.sprites.sheets.ascendancy.coords['Classes' + a.id], a.name + ' art');
 // "choose one" ascendancy notables come as choices
 assert(data.nodes.some(n => n.asc && n.choices && n.choices.length > 1), 'list-choice notables');
 
