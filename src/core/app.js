@@ -17,8 +17,8 @@
   const TYPE_NAME = { normal: 'passive', notable: 'notable', keystone: 'keystone', mastery: 'mastery',
     jewel: 'jewel socket', start: 'start', gateway: 'gateway', label: 'region', ascStart: 'ascendancy start' };
 
-  // GGG stat text uses [Key|Shown text] and [Shown] markup.
-  const clean = s => s.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]|]+)\]/g, '$1');
+  // GGG stat text uses [Key|Shown text], [Shown] and <style>{text} markup.
+  const clean = s => s.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]|]+)\]/g, '$1').replace(/<[^<>{}]*>\{([^{}]*)\}/g, '$1');
   for (const kind of KINDS) {
     for (const n of DATA[kind].nodes) {
       n.s = n.s.map(clean);
@@ -177,7 +177,7 @@
     const ks = statKey.startsWith('ks:') ? statKey.slice(3) : null;
     for (let i = 0; i < data.nodes.length; i++) {
       const n = data.nodes[i];
-      if (n.type === 'start' || n.type === 'label' || n.type === 'ascStart' || !nodeShown(n)) continue;
+      if (n.type === 'start' || n.type === 'label' || n.type === 'ascStart' || !nodeShown(n) || ascLocked(n)) continue;
       if (ks) { if (n.type === 'keystone' && n.name === ks) tree.push([i, false]); continue; }
       if (linesOf(nodeStats(n)).some(l => statKeyOf(l) === statKey)) { tree.push([i, false]); continue; }
       // masteries: any effect that gives it (counts as taken only if chosen)
@@ -239,8 +239,11 @@
   const nodeStats = n => first('nodeStats', n) || n.s;
   const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } };
   const idxOf = id => T().byId.get(id);
-  // Ascendancy nodes only count (and show) for the chosen ascendancy and Bloodline.
-  const ascShown = n => n.asc === undefined || (F('classes') && (n.asc === S().ascendancy || n.asc === S().bloodline));
+  // Every ascendancy is shown (like Path of Building), but only the chosen
+  // ascendancy and Bloodline can be allocated: the rest are drawn dimmed.
+  const ascShown = n => n.asc === undefined || (F('classes') && T().ascInfo.has(n.asc));
+  const ascActive = n => n.asc === undefined || (F('classes') && (n.asc === S().ascendancy || n.asc === S().bloodline));
+  const ascLocked = n => n.asc !== undefined && !ascActive(n);
   const isAsc = n => n.asc !== undefined;
   let ascAllocated = new Set(), ascEdgesOn = new Set(), ascPoints = 0;
   const ASC_POINTS = 8;
@@ -253,7 +256,7 @@
     const t = T(), data = t.data, st = S();
     const planned = [...new Set([...st.targets, ...(st.fixed || [])])];
     hook('ascWant', planned, st);
-    const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascShown(data.nodes[i]));
+    const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascActive(data.nodes[i]));
     for (const id of [st.ascendancy, st.bloodline]) {
       const info = id && t.ascInfo.get(id);
       if (!info) continue;
@@ -375,17 +378,17 @@
     drawEdges(true);
     hook('drawPaths', edgeGeo, data);
     if (F('classes')) {
-      for (const on of [false, true]) {
+      for (const [on, locked] of [[false, true], [false, false], [true, false]]) {
         ctx.beginPath();
         for (const e of T().ascGeo) {
-          if (e.hidden || !ascShown(data.nodes[e.a])) continue;
+          if (e.hidden || !ascShown(data.nodes[e.a]) || ascLocked(data.nodes[e.a]) !== locked) continue;
           const k = Math.min(e.a, e.b) * 100000 + Math.max(e.a, e.b);
           if (ascEdgesOn.has(k) !== on) continue;
           const A = data.nodes[e.a], B = data.nodes[e.b];
           ctx.moveTo(A.x, A.y);
           if (e.arc) ctx.arc(e.cx, e.cy, e.r, e.a1, e.a2, e.a2 < e.a1); else ctx.lineTo(B.x, B.y);
         }
-        ctx.strokeStyle = on ? '#e0b45c' : '#3d4452';
+        ctx.strokeStyle = on ? '#e0b45c' : locked ? 'rgba(61,68,82,.45)' : '#3d4452';
         ctx.lineWidth = on ? Math.max(18, 3 * px) : Math.max(10, 1.5 * px);
         ctx.stroke();
       }
@@ -414,7 +417,7 @@
       const n = data.nodes[i];
       if (!visible(n) || !nodeShown(n)) continue;
       const dim = first('dim', n, i);   // atlas: outside the highlighted groups
-      ctx.globalAlpha = dim ? 0.25 : 1;
+      ctx.globalAlpha = dim ? 0.25 : ascLocked(n) ? 0.35 : 1;
       const r = Math.max(radiusOf(data, n), (n.type === 'normal' ? 1.5 : 2.5) * px);
       const isAlloc = allocated.has(i) || i === root;
       // in-game art once a node is big enough on screen to read it
@@ -503,25 +506,27 @@
       ctx.font = font;
       ctx.fillStyle = 'rgba(12,14,19,.75)';
       const label = n.type === 'start' && n.cls !== undefined ? startName(n)
-        : n.type === 'ascStart' ? ((T().ascInfo.get(n.asc) || {}).name || n.name) + (S().bloodline === n.asc ? '' : ` (${ascPoints}/${ASC_POINTS})`) : n.name;
+        : n.type === 'ascStart' ? ((T().ascInfo.get(n.asc) || {}).name || n.name) + (S().bloodline === n.asc || ascLocked(n) ? '' : ` (${ascPoints}/${ASC_POINTS})`) : n.name;
       const w = ctx.measureText(label).width;
       ctx.fillRect(sx - w / 2 - 3, sy + r + 3, w + 6, 15);
-      ctx.fillStyle = color;
+      ctx.fillStyle = ascLocked(n) ? '#8a7a55' : color;
       ctx.fillText(label, sx, sy + r + 4);
     }
   }
-  // The chosen ascendancy and Bloodline sit in round bubbles left of the tree,
-  // with the game's ascendancy art behind them when it's loaded.
+  // Every ascendancy and Bloodline sits in a round bubble round the tree (where
+  // the export puts it), with the game's ascendancy art behind it when it's
+  // loaded. The ones that aren't chosen are dimmed.
   function ascSheet(id) {
     const sheets = T().data.sprites.sheets;
     for (const [key, sh] of Object.entries(sheets)) if ((key === 'ascendancy' || /Bloodline$/.test(key)) && sh.coords['Classes' + id]) return sh;
     return null;
   }
   function drawAscendancyBackdrops(px) {
-    const t = T();
-    for (const id of [S().ascendancy, S().bloodline]) {
-      const a = id && t.ascInfo.get(id);
-      if (!a) continue;
+    const t = T(), st = S();
+    for (const a of t.data.ascendancies || []) {
+      const id = a.id;
+      if (!a.bloodline && !playable(a.cls)) continue;
+      ctx.globalAlpha = id === st.ascendancy || id === st.bloodline ? 1 : 0.4;
       const sh = ascSheet(id);
       const c = sh && sh.coords['Classes' + id];
       const img = c && sheetImage(sh.file);
@@ -538,6 +543,7 @@
       ctx.strokeStyle = a.bloodline ? '#9b6fd6' : '#a8874a';
       ctx.beginPath(); ctx.arc(a.x, a.y, r, 0, Math.PI * 2); ctx.stroke();
     }
+    ctx.globalAlpha = 1;
   }
   const escHtml = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function ring(x, y, r, color, w) {
@@ -1061,6 +1067,11 @@
   // its jewel box), a node with a choice opens its box, the rest toggle.
   function clickNode(i) {
     const n = T().data.nodes[i], st = S();
+    // an ascendancy that isn't chosen: its start picks it (and its class); the rest are locked
+    if (ascLocked(n)) {
+      if (n.type === 'ascStart') pickAscendancy(n.asc);
+      return;
+    }
     if (first('click', i, n)) return;
     // nodes with a choice (masteries): open the effect list beside it
     if (n.choices && n.choices.length) {
@@ -1131,7 +1142,7 @@
           if (by) delete st.choices[by.id];
           st.choices[n.id] = c.id;
         }
-        save(); renderStats(); renderChoiceBox(); dirty = true;
+        save(); renderPanel(); renderChoiceBox(); dirty = true;
       };
       box.appendChild(b);
     }
@@ -1219,6 +1230,14 @@
     save(); renderAscSelects(); recompute();
     const a = id && T().ascInfo.get(id);
     if (a) { const r = canvas.getBoundingClientRect(); if (view.scale < 0.08) view.scale = 0.08; view.x = r.width / 2 - a.x * view.scale; view.y = r.height / 2 - a.y * view.scale; dirty = true; }
+  }
+  // Picks an ascendancy from the tree (a click on its start), switching class if needed.
+  function pickAscendancy(id) {
+    const a = T().ascInfo.get(id);
+    if (!a) return;
+    if (a.bloodline) { setAscendancy('bloodline', id); return; }
+    if (a.cls !== S().classIndex) setClass(a.cls);
+    setAscendancy('class', id);
   }
   function renderAscSelects() {
     if (!F('classes')) return;
@@ -1574,6 +1593,11 @@
     let stateText = isT ? 'Target (click to remove)' : isA ? 'Avoided (right click to allow)'
       : allocated.has(i) ? 'On path' : '';
     if (n.type === 'start' && F('classes') && !classesOf(n).includes(st.classIndex)) stateText = 'Click to switch to this class';
+    if (ascLocked(n)) {
+      const a = T().ascInfo.get(n.asc) || {};
+      const other = !a.bloodline && a.cls !== st.classIndex ? ` (${T().data.classes[a.cls]})` : '';
+      stateText = n.type === 'ascStart' ? `Click to pick ${esc(a.name || n.asc)}${other}` : `Locked: pick ${esc(a.name || n.asc)}${other} to allocate (click its start)`;
+    }
     // game modules: a timeless jewel preview, what a socket's jewel does
     html += collect('tooltipNote', n, i);
     if (n.type === 'jewel') html += collect('tooltipSocket', n, i);

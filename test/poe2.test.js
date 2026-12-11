@@ -21,6 +21,14 @@ assert(data.edges.length === data.edgeArcs.length && data.ascEdges.length === da
 assert(['str', 'dex', 'int'].every(k => data.overrides[data.attributes[k]]), 'attribute overrides');
 assert(data.nodes.some(n => n.attr) && data.nodes.some(n => n.uc), 'attribute and unlock nodes');
 for (const a of data.ascendancies) assert(data.nodes[a.start].type === 'ascStart' && data.nodes[a.start].asc === a.id, a.name);
+// 1.0: Duelist and Shadow ascendancies; all ascendancies sit round the tree
+// (shown at once), none on top of the main tree
+const names = data.ascendancies.map(a => a.name);
+for (const n of ['Master at Arms', 'Knight', 'Assassin', 'Infiltrator']) assert(names.includes(n), n);
+for (const a of data.ascendancies) assert(!data.nodes.some(n => !n.asc && Math.hypot(n.x - a.x, n.y - a.y) < a.r), a.name + ' clear of the tree');
+for (const a of data.ascendancies) for (const n of data.nodes.filter(n => n.asc === a.id)) assert(Math.hypot(n.x - a.x, n.y - a.y) < a.r, a.name + ' bubble holds its nodes');
+// "choose one" ascendancy notables come as choices
+assert(data.nodes.some(n => n.asc && n.choices && n.choices.length > 1), 'list-choice notables');
 
 // every playable class has a start, and the solver reaches notables from it
 const playable = data.classes.map((c, i) => i).filter(i => data.ascendancies.some(a => a.cls === i));

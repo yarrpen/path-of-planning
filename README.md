@@ -23,12 +23,13 @@ Rebuild it with `npm run build:html`.
 - **Left click** a node to make it a target. Click again to remove it.
 - **Right click** a node to avoid it. Paths will route around it.
 - **Click another class's start** (or use the Class dropdown) to switch class.
-- **Ascendancy and Bloodline**: pick them under the Class dropdown. The chosen
-  ascendancy shows in its own bubble left of the tree, with the game's art,
-  and the Bloodline (the ascendancies you get from pinnacle bosses: Aul,
-  Farrul, Olroth, the Trialmaster's Chaos Bloodline, Catarina, Oshabi, the
-  Nameless one, Lycia, Delirious, Breachlord, Saresh, Velka, Abyssal) in a
-  bubble below it. Click their nodes like any other: the path from the
+- **Ascendancy and Bloodline**: pick them under the Class dropdown, or click
+  an ascendancy's start on the tree. Like Path of Building, every ascendancy
+  and Bloodline (the ascendancies you get from pinnacle bosses: Aul, Farrul,
+  Olroth, the Trialmaster's Chaos Bloodline, Catarina, Oshabi, the Nameless
+  one, Lycia, Delirious, Breachlord, Saresh, Velka, Abyssal) is always shown
+  in its bubble round the tree, with the game's art; the ones you haven't
+  picked are dimmed and locked. Click the chosen ones' nodes like any other: the path from the
   ascendancy's start is taken for you, "choose one" nodes (Ascendant,
   Reliquarian) keep one option, and the panel counts ascendancy points out of
   8 (Bloodline nodes use the same 8). The legacy Warden, Warlock and Primalist
@@ -335,7 +336,13 @@ tree only for now:
 
 - Class and ascendancy pickers. Classes that share a start (Witch and
   Sorceress...) share it on the tree; classes the data lists without
-  ascendancies aren't offered yet.
+  ascendancies aren't offered yet. 1.0 adds the Duelist (Master at Arms,
+  Knight) and Shadow (Assassin, Infiltrator); their third ascendancies have
+  no name or data in GGG's export yet, so they aren't shown.
+- Every ascendancy is shown at once round the tree (where GGG's export puts
+  it), as in Path of Building; only the chosen one can be allocated. 1.0's
+  "choose one" ascendancy notables (Lead the Crusade, Implanted Gems...) open
+  a box with their options, like masteries.
 - **Weapon sets**: choose what clicks add to (both sets, set I or set II).
   The path that only leads to one set's targets is paid from that set's
   points (24 each); click a target in another mode to move it.
@@ -354,8 +361,8 @@ Data comes from Grinding Gear Games' official exports:
 
 - Passive tree: `grindinggear/skilltree-export`, tag 3.30.0 (labelled "3.30.0 preview", 2026-11-12)
 - Atlas tree: `grindinggear/atlastree-export`, commit "3.30.0c" (2026-11-19)
-- PoE2 passive tree: `grindinggear/poe2-skilltree-export`, commit "0.5.5"
-  (2026-09-05), with its sprite sheets (`src/games/poe2/assets/poe2-*.webp`). For a new
+- PoE2 passive tree: `grindinggear/poe2-skilltree-export`, tag 1.0.0
+  ("1.0.0 preview", 2026-12-11), with its sprite sheets (`src/games/poe2/assets/poe2-*.webp`). For a new
   PoE2 patch: `git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x`
   then `npm run data:poe2 -- /tmp/poe2x <version>`.
 

@@ -112,19 +112,14 @@ function convert(file, kind, version) {
   for (const o of out) {
     if (!grp[o.g]) grp[o.g] = { x: groups[o.g].x, y: groups[o.g].y };
   }
-  // Ascendancy trees: the game shows them in their own window. Here the
-  // chosen class ascendancy sits in a bubble left of the tree and the chosen
-  // Bloodline in a bubble below it; every ascendancy of a kind shares its
-  // bubble (only the chosen one is drawn). Bubbles are centred on the
+  // Ascendancy trees: the game shows them in their own window. Here every
+  // ascendancy and Bloodline stays where the export puts it (round the
+  // outside of the tree), so all of them show at once like Path of Building;
+  // only the chosen ones can be allocated. Bubbles are centred on the
   // ascendancy's start node, like the game's ascendancy art.
   let ascendancies;
   let bounds = [src.min_x, src.min_y, src.max_x, src.max_y];
   if (kind === 'passive') {
-    const main = out.filter(o => !o.asc);
-    const minX = Math.min(...main.map(o => o.x)), maxX = Math.max(...main.map(o => o.x));
-    const minY = Math.min(...main.map(o => o.y)), maxY = Math.max(...main.map(o => o.y));
-    const bubbleR = 800;
-    const centres = { class: [minX - bubbleR - 700, -bubbleR - 250], bloodline: [minX - bubbleR - 700, bubbleR + 250] };
     ascendancies = [];
     const classOf = {};
     src.classes.forEach((c, ci) => c.ascendancies.forEach((a, ai) => { classOf[a.id] = { cls: ci, index: ai + 1, name: a.name }; }));
@@ -135,13 +130,7 @@ function convert(file, kind, version) {
       const list = out.filter(o => o.asc === name);
       const start = list.find(o => o.type === 'ascStart');
       const bl = bloodlineOf[name];
-      const [cx, cy] = bl ? centres.bloodline : centres.class;
-      const dx = cx - start.x, dy = cy - start.y;
-      const movedGroups = new Set();
-      for (const o of list) {
-        o.x = Math.round((o.x + dx) * 10) / 10; o.y = Math.round((o.y + dy) * 10) / 10;
-        if (!movedGroups.has(o.g)) { movedGroups.add(o.g); grp[o.g] = { x: groups[o.g].x + dx, y: groups[o.g].y + dy }; }
-      }
+      const [cx, cy] = [start.x, start.y];
       const radius = Math.max(...list.map(o => Math.hypot(o.x - cx, o.y - cy))) + 120;
       const info = bl ? { id: name, name: bl.name, bloodline: true, index: bl.index }
         : { id: name, name: (classOf[name] || {}).name || name, cls: (classOf[name] || {}).cls, index: (classOf[name] || {}).index };
@@ -150,8 +139,8 @@ function convert(file, kind, version) {
       ascendancies.push(info);
     }
     ascendancies.sort((a, b) => (a.bloodline ? 1 : 0) - (b.bloodline ? 1 : 0) || (a.cls ?? 99) - (b.cls ?? 99) || a.index - b.index);
-    const all = out;
-    bounds = [Math.min(...all.map(o => o.x)) - 400, Math.min(minY, centres.class[1] - bubbleR) - 400, maxX + 400, Math.max(maxY, centres.bloodline[1] + bubbleR) + 400];
+    bounds = [Math.min(...out.map(o => o.x), ...ascendancies.map(a => a.x - a.r)) - 400, Math.min(...out.map(o => o.y), ...ascendancies.map(a => a.y - a.r)) - 400,
+      Math.max(...out.map(o => o.x), ...ascendancies.map(a => a.x + a.r)) + 400, Math.max(...out.map(o => o.y), ...ascendancies.map(a => a.y + a.r)) + 400];
   }
 
   let startIndex = null;
