@@ -37,7 +37,8 @@
   for (const kind of KINDS) {
     for (const n of DATA[kind].nodes) {
       n.s = n.s.map(clean);
-      if (n.choices) for (const c of n.choices) { c.s = c.s.map(clean); if (c.sk) cleanSkill(c.sk); }
+      if (n.choices) for (const c of n.choices) { c.s = c.s.map(clean); if (c.sk) cleanSkill(c.sk); for (const r of c.rv || []) r.s = r.s.map(clean); }
+      for (const v of n.phv || []) v.s = v.s.map(clean);
       if (n.sk) cleanSkill(n.sk);
       if (n.rem) n.rem = n.rem.map(clean);
     }
@@ -1096,7 +1097,16 @@
     // nodes with a choice (masteries): open the effect list beside it
     if (n.choices && n.choices.length) {
       const held = st.targets.includes(n.id) || (st.fixed || []).includes(n.id) || (allocated.has(i) && st.choices[n.id] !== undefined);
-      if (held) { openChoiceBox(i); return; }
+      if (held) {
+        // its box already open: a second click takes it off (and its pick)
+        if (choiceBox === i) {
+          closeChoiceBox();
+          if (st.targets.includes(n.id) || (st.fixed || []).includes(n.id)) toggleTarget(i);
+          else { pushHistory(); delete st.choices[n.id]; save(); recompute(); }
+          return;
+        }
+        openChoiceBox(i); return;
+      }
       closeChoiceBox();
       toggleTarget(i);
       if (st.targets.includes(n.id)) openChoiceBox(i);
@@ -1153,7 +1163,7 @@
       const by = takenBy.get(String(c.id));
       const on = String(cur) === String(c.id);
       b.className = 'cbOpt' + (on ? ' on' : '') + (by && !on ? ' taken' : '');
-      b.innerHTML = c.s.filter(l => !(c.sk && /^Grants Skill:/.test(l))).map(l => escHtml(l)).join('<br>') + (c.sk ? skillHtml(c.sk) : '') + (by && !on ? `<span class="by">Taken by another ${escHtml(by.name || 'node')} (click to move it here)</span>` : '');
+      b.innerHTML = c.s.filter(l => !(c.sk && /^Grants Skill:/.test(l))).map(l => escHtml(l)).join('<br>') + (c.sk ? skillHtml(c.sk) : '') + (c.rv ? `<div class="skill"><span class="skTabName">Reveals</span>${c.rv.map(r => `<br><b>${escHtml(r.n)}</b>: ${r.s.map(escHtml).join(' ')}`).join('')}</div>` : '') + (by && !on ? `<span class="by">Taken by another ${escHtml(by.name || 'node')} (click to move it here)</span>` : '');
       b.onclick = () => {
         pushHistory();
         if (on) delete st.choices[n.id];
@@ -1167,7 +1177,7 @@
       };
       box.appendChild(b);
     }
-    $('cbNote').textContent = cur === undefined ? 'Click an effect to pick it' : 'Click the picked one to clear it';
+    $('cbNote').textContent = cur === undefined ? 'Click an effect to pick it' : 'Click the picked one to clear it, or the node again to remove it';
   }
   $('cbClose').onclick = closeChoiceBox;
   $('cbRemove').onclick = () => { const i = choiceBox; closeChoiceBox(); if (i !== null) toggleTarget(i); };

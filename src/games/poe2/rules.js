@@ -197,7 +197,10 @@ Games.define('poe2', core => {
       const nameOf = id => { const j = core.idxOf(id); return j === undefined ? String(id) : T().data.nodes[j].name; };
       if (n.uc && n.uc.n.length && !n.uc.a) html += `<div class="trem">Needs ${n.uc.n.map(x => esc(nameOf(x))).join(', ')} (added to your path)</div>`;
       if (n.uc && n.uc.e) html += `<div class="trem">Revealed by a pick on ${esc(nameOf(ownerOf(n.uc.e[0])))}</div>`;
-      if (n.ph !== undefined) html += `<div class="trem">Pick an option on ${esc(nameOf(n.ph))} to reveal its passives (click to choose)</div>`;
+      if (n.ph !== undefined) {
+        html += `<div class="trem">Pick an option on ${esc(nameOf(n.ph))} to reveal its passives (click to choose). Here each one gives:</div>`;
+        for (const v of n.phv || []) html += `<div class="tstat"><span style="color:#e0b45c">${esc(v.w)}</span>: <b>${esc(v.n)}</b>, ${esc(v.s.join(' '))}</div>`;
+      }
       if (n.gp) html += `<div class="trem">Grants ${n.gp} passive skill point${n.gp > 1 ? 's' : ''}</div>`;
       if (wsetOf.has(i)) html += `<div class="trem" style="color:${WSET_COLOR[wsetOf.get(i)]}">${WSET_NAME[wsetOf.get(i)]}</div>`;
       return html;
