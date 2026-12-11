@@ -88,6 +88,39 @@ Games.define('poe2', core => {
     for (const [v, m] of below) if (v !== root && (m === 2 || m === 4)) wsetOf.set(v, m === 2 ? 1 : 2);
   }
 
+  // ---------- unlocks (1.0) ----------
+  // uc.a: only with that ascendancy (the Oracle's hidden passives)
+  // uc.e: revealed by a pick on a "choose one" node (Lessons in War's warbands)
+  // uc.n: needs all of these passives allocated (added to the path for you)
+  // ph: a placeholder shown until something is picked on node ph
+  let effectOwner = null;   // pick id -> node id
+  const ownerOf = e => {
+    if (!effectOwner) { effectOwner = new Map(); for (const n of T().data.nodes) for (const c of n.choices || []) effectOwner.set(c.id, n.id); }
+    return effectOwner.get(e);
+  };
+  const picked = e => String(S().choices[ownerOf(e)]) === String(e);
+  const isHidden = n => {
+    if (n.ph !== undefined) return S().choices[n.ph] !== undefined;
+    if (!n.uc) return false;
+    if (n.uc.a && S().ascendancy !== n.uc.a) return true;
+    return !!(n.uc.e && !n.uc.e.some(picked));
+  };
+  // everything planned plus the passives planned ones need, over and over
+  function withPrereqs(ids) {
+    const data = T().data, all = new Set(ids);
+    for (let list = [...all]; list.length;) {
+      const next = [];
+      for (const id of list) {
+        const i = core.idxOf(id), n = i !== undefined && data.nodes[i];
+        if (!n || !n.uc || isHidden(n)) continue;
+        for (const x of n.uc.n) if (!all.has(x)) { all.add(x); next.push(x); }
+      }
+      list = next;
+    }
+    return all;
+  }
+  const planned = () => { const st = S(); return [...st.targets, ...(st.fixed || [])]; };
+
   // ---------- panel controls ----------
   for (const k of [0, 1, 2]) $('wsetMode' + k).onclick = () => { wsetMode = k; core.renderPanel(); };
   $('attrDefault').onchange = e => { core.pushHistory(); S().attrDefault = e.target.value; core.save(); core.renderPanel(); core.redraw(); };
@@ -97,14 +130,24 @@ Games.define('poe2', core => {
     // attribute passives give what was picked
     nodeStats: n => (n.attr ? attrNode(n).s : undefined),
     // the Oracle's hidden passives exist only with the Oracle
-    hidden: n => !!(n.uc && S().ascendancy !== n.uc.a),
+    hidden: isHidden,
     beforeSolve: applyOverrides,
-    // passives an ascendancy hasn't unlocked can't be walked through
-    avoid: list => T().data.nodes.forEach((n, i) => { if (n.uc && S().ascendancy !== n.uc.a) list.push(i); }),
-    // a hidden passive the ascendancy unlocks needs the ascendancy node that unlocks it
-    ascWant: (planned, st) => {
-      const data = T().data;
-      for (const id of planned.slice()) { const i = core.idxOf(id), n = i !== undefined && data.nodes[i]; if (n && n.uc && st.ascendancy === n.uc.a) planned.push(...n.uc.n); }
+    // locked passives can't be walked through: hidden ones, and ones whose
+    // needed passives aren't all in the plan
+    avoid: list => {
+      const all = withPrereqs(planned());
+      T().data.nodes.forEach((n, i) => { if (n.uc && (isHidden(n) || !n.uc.n.every(x => all.has(x)))) list.push(i); });
+    },
+    // a planned passive brings the passives it needs (the Oracle's node, both
+    // Champion notables for Master of the Arena...)
+    ascWant: list => { for (const x of withPrereqs(list)) if (!list.includes(x)) list.push(x); },
+    extraTargets: list => { for (const x of withPrereqs(planned())) list.push(x); },
+    // a placeholder ("Warband: Training") stands for the node it hangs from
+    click: (i, n) => {
+      if (n.ph === undefined) return false;
+      const j = core.idxOf(n.ph);
+      if (j !== undefined) core.clickNode(j);
+      return true;
     },
     afterSolve: weaponSets,
     // weapon set nodes come from their own points; some ascendancy nodes grant points
@@ -150,7 +193,11 @@ Games.define('poe2', core => {
     tooltip: (n, i, esc) => {
       let html = '';
       if (n.attr) html += `<div class="trem">Attribute passive: ${ATTRS[attrOf(n)]}. Hover and press S, D or I to change it.</div>`;
-      if (n.uc) html += `<div class="trem">Only with the ${esc((T().ascInfo.get(n.uc.a) || {}).name || n.uc.a)} ascendancy</div>`;
+      if (n.uc && n.uc.a) html += `<div class="trem">Only with the ${esc((T().ascInfo.get(n.uc.a) || {}).name || n.uc.a)} ascendancy</div>`;
+      const nameOf = id => { const j = core.idxOf(id); return j === undefined ? String(id) : T().data.nodes[j].name; };
+      if (n.uc && n.uc.n.length && !n.uc.a) html += `<div class="trem">Needs ${n.uc.n.map(x => esc(nameOf(x))).join(', ')} (added to your path)</div>`;
+      if (n.uc && n.uc.e) html += `<div class="trem">Revealed by a pick on ${esc(nameOf(ownerOf(n.uc.e[0])))}</div>`;
+      if (n.ph !== undefined) html += `<div class="trem">Pick an option on ${esc(nameOf(n.ph))} to reveal its passives (click to choose)</div>`;
       if (n.gp) html += `<div class="trem">Grants ${n.gp} passive skill point${n.gp > 1 ? 's' : ''}</div>`;
       if (wsetOf.has(i)) html += `<div class="trem" style="color:${WSET_COLOR[wsetOf.get(i)]}">${WSET_NAME[wsetOf.get(i)]}</div>`;
       return html;

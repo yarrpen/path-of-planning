@@ -45,6 +45,21 @@ classes.forEach((c, ci) => (c.ascendancies || []).forEach((a, ai) => {
 // Every ascendancy's nodes are drawn only when that ascendancy is chosen.
 for (const [id, n] of keep) if (n.ascendancyId && !ascOf[n.ascendancyId]) keep.delete(id);
 
+// A granted skill, compact: name, tags, description, its numbers and what
+// each part of it does (the export's gem tooltip)
+const propLine = p => p.values && p.values.length ? `${p.name}: ${p.values.map(v => v[0]).join(', ')}` : p.name;
+function skillOf(g) {
+  if (!g) return undefined;
+  const props = (g.properties || []).filter(p => p.values && p.values.length && p.name !== 'Level').map(propLine);
+  for (const r of g.weaponRequirements || []) props.push('Requires: ' + r.values.map(v => v[0]).join(', '));
+  const tags = ((g.properties || []).find(p => !p.values || !p.values.length) || {}).name;
+  const tabs = (g.gemTabs || []).map(t => ({ n: t.name, l: t.pages.flatMap(pg => [...(pg.properties || []).map(propLine), ...(pg.stats || [])]) }));
+  return { n: g.typeLine || g.baseType, t: tags, d: g.secDescrText, p: props, tabs };
+}
+// variant effect id -> the node it belongs to (passives some effects reveal)
+const effectNode = {};
+for (const [id, n] of Object.entries(nodes)) for (const e of n.variantEffects || []) effectNode[e.effect] = id;
+
 const out = [];
 const index = new Map();
 for (const [id, n] of keep) {
@@ -70,15 +85,40 @@ for (const [id, n] of keep) {
   if (n.isFree) o.free = 1;
   if (n.grantedPassivePoints) o.gp = n.grantedPassivePoints;
   if (n.weaponPassivePointsGranted) o.gwp = n.weaponPassivePointsGranted;
-  if (n.unlockConstraint) o.uc = { n: n.unlockConstraint.nodes || [], a: n.unlockConstraint.ascendancy };
-  if (n.grantedSkill) o.gs = n.grantedSkill;
+  // unlocks: n = nodes that must all be allocated, e = a pick on a "choose
+  // one" node (Lessons in War's warbands), a = the ascendancy
+  if (n.unlockConstraint) {
+    const ids = n.unlockConstraint.nodes || [];
+    o.uc = { n: ids.filter(x => !effectNode[x]), a: n.unlockConstraint.ascendancy };
+    const e = ids.filter(x => effectNode[x]);
+    if (e.length) o.uc.e = e;
+  }
+  if (n.grantedSkill) o.sk = skillOf(n.grantedSkill);
   // 1.0 "choose one" notables (list choices): one node, several effects
-  if (n.variantEffects) o.choices = n.variantEffects.map(e => ({ id: e.effect, s: [...(e.stats || []), ...(e.grantedSkill ? ['Grants Skill: ' + (e.grantedSkill.typeLine || e.grantedSkill.baseType)] : [])] }));
+  if (n.variantEffects) o.choices = n.variantEffects.map(e => {
+    const c = { id: e.effect, s: e.stats || [] };
+    if (e.grantedSkill) {
+      c.sk = skillOf(e.grantedSkill);
+      if (!c.s.some(l => l.includes(c.sk.n))) c.s = [...c.s, 'Grants Skill: ' + c.sk.n];
+    }
+    return c;
+  });
   if (n.reminderText) o.rem = n.reminderText;
   if (n.flavourText) o.fl = n.flavourText;
   if (n.icon) o.ic = n.icon;
   index.set(id, out.length);
   out.push(o);
+}
+
+// Placeholder passives ("Warband: Training"...) sit where a pick's passives
+// appear: shown until something is picked on the node they hang from.
+{
+  const revealed = out.filter(o => o.uc && o.uc.e);
+  for (const o of out) {
+    if (o.uc) continue;
+    const r = revealed.find(x => x.asc === o.asc && Math.hypot(x.x - o.x, x.y - o.y) < 10);
+    if (r) o.ph = Number(effectNode[r.uc.e[0]]);
+  }
 }
 
 // ---- edges: the export lists them with the arc centre for curved ones ----
