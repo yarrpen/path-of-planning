@@ -119,6 +119,18 @@ for (const [id, n] of keep) {
     const r = revealed.find(x => x.asc === o.asc && Math.hypot(x.x - o.x, x.y - o.y) < 10);
     if (r) o.ph = Number(effectNode[r.uc.e[0]]);
   }
+  // what each pick reveals: on the pick (Lessons in War's box) and on each
+  // placeholder (which passive each warband puts there)
+  const names = new Map();
+  for (const n of Object.values(nodes)) for (const e of n.variantEffects || []) names.set(e.effect, e.grantedSkill ? (e.grantedSkill.typeLine || e.grantedSkill.baseType) : (e.stats || []).join(' '));
+  for (const o of out) for (const c of o.choices || []) {
+    const rv = revealed.filter(x => x.uc.e.includes(c.id)).sort((a, b) => a.x - b.x || a.y - b.y);
+    if (rv.length) c.rv = rv.map(x => ({ n: x.name, s: x.s }));
+  }
+  for (const o of out) if (o.ph !== undefined) {
+    const order = [...names.keys()];
+    o.phv = revealed.filter(x => Math.hypot(x.x - o.x, x.y - o.y) < 10).sort((a, b) => order.indexOf(a.uc.e[0]) - order.indexOf(b.uc.e[0])).map(x => ({ e: x.uc.e[0], w: names.get(x.uc.e[0]), n: x.name, s: x.s }));
+  }
 }
 
 // ---- edges: the export lists them with the arc centre for curved ones ----
