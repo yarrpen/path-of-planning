@@ -19,10 +19,26 @@
 
   // GGG stat text uses [Key|Shown text], [Shown] and <style>{text} markup.
   const clean = s => s.replace(/\[([^\]|]+)\|([^\]]+)\]/g, '$2').replace(/\[([^\]|]+)\]/g, '$1').replace(/<[^<>{}]*>\{([^{}]*)\}/g, '$1');
+  // a granted skill (PoE2): name, tags, description, numbers, what each part does
+  const cleanSkill = sk => {
+    if (sk.t) sk.t = clean(sk.t); if (sk.d) sk.d = clean(sk.d);
+    sk.p = (sk.p || []).map(clean);
+    for (const t of sk.tabs || []) t.l = t.l.map(clean);
+  };
+  const skillHtml = sk => {
+    const e = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let h = `<div class="skill"><div class="skName">${e(sk.n)}</div>`;
+    if (sk.t) h += `<div class="skTags">${e(sk.t)}</div>`;
+    if (sk.p && sk.p.length) h += `<div class="skProps">${sk.p.map(e).join('<br>')}</div>`;
+    if (sk.d) h += `<div class="skDesc">${e(sk.d)}</div>`;
+    for (const t of sk.tabs || []) if (t.l.length) h += `<div class="skTab"><span class="skTabName">${e(t.n)}</span><br>${t.l.map(l => e(l).replace(/\n/g, ' ')).join('<br>')}</div>`;
+    return h + '</div>';
+  };
   for (const kind of KINDS) {
     for (const n of DATA[kind].nodes) {
       n.s = n.s.map(clean);
-      if (n.choices) for (const c of n.choices) c.s = c.s.map(clean);
+      if (n.choices) for (const c of n.choices) { c.s = c.s.map(clean); if (c.sk) cleanSkill(c.sk); }
+      if (n.sk) cleanSkill(n.sk);
       if (n.rem) n.rem = n.rem.map(clean);
     }
     for (const o of DATA[kind].overrides || []) o.s = o.s.map(clean);
@@ -256,7 +272,7 @@
     const t = T(), data = t.data, st = S();
     const planned = [...new Set([...st.targets, ...(st.fixed || [])])];
     hook('ascWant', planned, st);
-    const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascActive(data.nodes[i]));
+    const want = [...new Set(planned)].map(idxOf).filter(i => i !== undefined && isAsc(data.nodes[i]) && ascActive(data.nodes[i]) && nodeShown(data.nodes[i]));
     for (const id of [st.ascendancy, st.bloodline]) {
       const info = id && t.ascInfo.get(id);
       if (!info) continue;
@@ -966,7 +982,7 @@
         sel.onchange = () => {
           pushHistory();
           if (sel.value) st.choices[id] = Number(sel.value); else delete st.choices[id];
-          save(); renderStats();
+          save(); recompute(); renderStats();
         };
         li.appendChild(sel);
       }
@@ -1137,7 +1153,7 @@
       const by = takenBy.get(String(c.id));
       const on = String(cur) === String(c.id);
       b.className = 'cbOpt' + (on ? ' on' : '') + (by && !on ? ' taken' : '');
-      b.innerHTML = c.s.map(l => escHtml(l)).join('<br>') + (by && !on ? `<span class="by">Taken by another ${escHtml(by.name || 'node')} (click to move it here)</span>` : '');
+      b.innerHTML = c.s.filter(l => !(c.sk && /^Grants Skill:/.test(l))).map(l => escHtml(l)).join('<br>') + (c.sk ? skillHtml(c.sk) : '') + (by && !on ? `<span class="by">Taken by another ${escHtml(by.name || 'node')} (click to move it here)</span>` : '');
       b.onclick = () => {
         pushHistory();
         if (on) delete st.choices[n.id];
@@ -1146,7 +1162,8 @@
           if (by) delete st.choices[by.id];
           st.choices[n.id] = c.id;
         }
-        save(); renderPanel(); renderChoiceBox(); dirty = true;
+        // a pick can reveal or hide passives (PoE2 warbands): solve again
+        save(); recompute(); renderPanel(); renderChoiceBox(); dirty = true;
       };
       box.appendChild(b);
     }
@@ -1586,11 +1603,14 @@
     let html = `<div class="tname">${esc(n.type === 'start' && n.cls !== undefined ? startName(n) + ' start' : n.name || '(unnamed)')}</div>`;
     html += `<div class="ttype">${TYPE_NAME[n.type]}${collect('typeNote', n, esc)}</div>`;
     for (const s of nodeStats(n)) html += `<div class="tstat">${esc(s)}</div>`;
+    if (n.sk) html += skillHtml(n.sk);
     html += collect('tooltip', n, i, esc);
     if (n.choices) {
       const chosen = st.choices[n.id];
       html += `<div class="trem">${n.type === 'mastery' ? 'Mastery effects' : 'Options'}:</div>`;
       for (const c of n.choices) html += `<div class="tstat"${c.id === chosen ? ' style="color:#e0b45c"' : ''}>&bull; ${esc(c.s.join(' '))}</div>`;
+      const pick = n.choices.find(c => c.id === chosen);
+      if (pick && pick.sk) html += skillHtml(pick.sk);
     }
     if (n.rem) for (const s of n.rem) html += `<div class="trem">${esc(s)}</div>`;
     const isT = st.targets.includes(n.id), isA = st.avoid.includes(n.id);
@@ -1806,7 +1826,7 @@
   // object shared by the modules of the same game
   const core = {
     $, DATA, T, S, F, idxOf, treeLink, rootIndex, isAsc, nodeShown, toScreen, toWorld, centerOn, showTooltip, pushHistory, save, toast, escHtml,
-    renderPanel, renderStats, recompute, toggleTarget, closeChoiceBox,
+    renderPanel, renderStats, recompute, toggleTarget, closeChoiceBox, clickNode, openChoiceBox,
     ring, radiusOf, drawSprites, sheetImage, TYPE_COLOR, canvas, ctx, view,
     redraw: () => { dirty = true; },
     get state() { return state; }, get result() { return result; }, get allocated() { return allocated; },

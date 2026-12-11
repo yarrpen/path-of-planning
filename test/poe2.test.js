@@ -49,4 +49,14 @@ for (const ci of playable) {
   assert.strictEqual(res.unreachable.length, 0, data.classes[ci] + ' reaches its notables');
   assert(res.cost > 0 && res.cost < 40, data.classes[ci] + ' cost ' + res.cost);
 }
+// granted skills say what they do, once; warband passives and their placeholders
+for (const n of data.nodes) for (const c of n.choices || []) {
+  assert(c.s.filter(l => /^Grants (Skill|Item):/.test(l)).length <= 1, n.name + ' grant line once');
+  if (c.s.some(l => /^Grants Skill:/.test(l))) assert(c.sk && c.sk.n && (c.sk.d || c.sk.tabs.length), n.name + ' skill details');
+}
+const lw = data.nodes.find(n => n.name === 'Lessons in War');
+assert(data.nodes.filter(n => n.ph === lw.id).length === 4, 'warband placeholders');
+for (const c of lw.choices) assert(data.nodes.filter(n => n.uc && n.uc.e && n.uc.e.includes(c.id)).length === 4, 'warband passives ' + c.id);
+const arena = data.nodes.find(n => n.name === 'Master of the Arena');
+assert(arena.uc && arena.uc.n.length === 2 && !arena.uc.a, 'main-tree prerequisites');
 console.log('poe2 tests ok');

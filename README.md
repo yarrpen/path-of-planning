@@ -344,7 +344,12 @@ tree only for now:
   from GGG's export (packed by `scripts/pack-asc-art.py`, needs Python +
   Pillow); only the chosen one can be allocated. 1.0's
   "choose one" ascendancy notables (Lead the Crusade, Implanted Gems...) open
-  a box with their options, like masteries.
+  a box with their options, like masteries. Options that grant a skill show
+  what it does (tags, cost, description and each part's stats, from GGG's
+  data). Lessons in War's warband passives appear once a warband is picked
+  (its "Warband:" placeholders stand in until then), and passives that need
+  others (Master of the Arena, Aspect of the Sisters...) bring them onto the
+  path.
 - **Weapon sets**: choose what clicks add to (both sets, set I or set II).
   The path that only leads to one set's targets is paid from that set's
   points (24 each); click a target in another mode to move it.

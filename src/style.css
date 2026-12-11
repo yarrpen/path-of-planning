@@ -307,3 +307,11 @@ input[type=search] { width: 100%; }
 .cbOpt.on { border-color: #e0b45c; background: rgba(224,180,92,.14); color: #e8d3a3; }
 .cbOpt.taken { opacity: .5; }
 .cbOpt .by { display: block; color: var(--muted, #888); font-size: 11.5px; }
+/* granted skills (PoE2 "choose one" passives): what the skill does */
+.skill { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,.08); color: #c9ccd3; font-size: 12px; line-height: 1.35; }
+.skName { color: #6fd6c8; font-weight: 600; }
+.skTags { color: #8a8f99; font-size: 11px; }
+.skProps { color: #b8bcc6; }
+.skDesc { color: #d8d0b8; font-style: italic; margin: 3px 0; }
+.skTab { margin-top: 3px; color: #9aa0ff; }
+.skTabName { color: #e0b45c; }
