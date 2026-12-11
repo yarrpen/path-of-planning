@@ -16,6 +16,10 @@ const { app, BrowserWindow, Menu, shell, globalShortcut, ipcMain, screen, deskto
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
+// the games and trees the planner knows (shared with the pages)
+const Games = require('./src/core/games.js');
+const KINDS = Object.keys(Games.TREES);
+const perKind = v => Object.fromEntries(KINDS.map(k => [k, typeof v === 'function' ? v() : v]));
 
 // The app was called "PoE Tree Planner" before: keep using its data folder
 // (saved plan, overlay lineups, hotkeys) when it exists.
@@ -49,7 +53,7 @@ const HOTKEY_INFO = [
   ['align', 'Line the path up by hand'],
   ['next', 'Mark the next step done'],
   ['back', 'Undo the last step'],
-  ['tree', 'Switch passive / atlas plan'],
+  ['tree', 'Switch passive / atlas (in the planner\'s game)'],
   ['move', 'Move the step list (and click steps)'],
 ];
 const DEFAULT_HOTKEYS = {
@@ -74,16 +78,18 @@ let shown = false;
 // ---------- overlay state, kept between runs ----------
 const statePath = () => path.join(app.getPath('userData'), 'overlay.json');
 let ov = {
-  kind: 'passive', bounds: null, taken: { passive: [], atlas: [] }, nodes: { passive: [], atlas: [] }, plans: { passive: null, atlas: null },
-  modes: { list: true, tree: true, follow: true, correct: true, exclude: true, autotick: true }, align: { passive: null, atlas: null },
+  kind: 'passive', bounds: null, taken: perKind(() => []), nodes: perKind(() => []), plans: perKind(null),
+  modes: { list: true, tree: true, follow: true, correct: true, exclude: true, autotick: true }, align: perKind(null),
 };
 function loadState() {
   try {
     const saved = JSON.parse(fs.readFileSync(statePath(), 'utf8'));
     ov = Object.assign(ov, saved, {
       modes: Object.assign({}, ov.modes, saved.modes), align: Object.assign({}, ov.align, saved.align),
-      nodes: Object.assign({ passive: [], atlas: [] }, saved.nodes),
+      nodes: Object.assign(perKind(() => []), saved.nodes), taken: Object.assign(perKind(() => []), saved.taken),
+      plans: Object.assign(perKind(null), saved.plans),
     });
+    if (!KINDS.includes(ov.kind)) ov.kind = 'passive';
     ov.zoomInfo = {};   // zoom calibration was removed; old values must not switch snapping off
     if (saved.hotkeys) for (const k of Object.keys(DEFAULT_HOTKEYS)) if (typeof saved.hotkeys[k] === 'string') HOTKEYS[k] = saved.hotkeys[k];
   } catch (e) { /* first run */ }
@@ -93,9 +99,26 @@ function saveState() {
   try { fs.writeFileSync(statePath(), JSON.stringify(ov)); } catch (e) { /* ignore */ }
 }
 
+// The overlay follows the game mode picked in the planner (PoE 1 or PoE 2):
+// it shows that game's trees only. Trees a game has that the planner can't
+// plan yet (the PoE 2 atlas) are named so the overlay can say so.
+const gameOf = kind => Games.gameOf(kind);
+const treesOf = game => Games.GAMES[game].trees.filter(k => KINDS.includes(k));
+function treeLabel(kind) {
+  const t = Games.TREES[kind], g = Games.GAMES[t.game];
+  return `${g.short} ${t.label.replace(/ tree$/, '').toLowerCase()} tree`;
+}
+let notice = '', noticeTimer = null;
+function flashNotice(text) {
+  notice = text; clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice = ''; pushUpdate(); }, 5000);
+  pushUpdate();
+}
 function overlayPayload() {
+  const game = gameOf(ov.kind);
   return {
-    kind: ov.kind, plan: ov.plans[ov.kind], taken: ov.taken[ov.kind] || [], nodes: ov.nodes[ov.kind] || [], moveMode, alignMode,
+    kind: ov.kind, game, label: treeLabel(ov.kind), gameName: Games.GAMES[game].short, notice,
+    trees: treesOf(game).map(k => ({ kind: k, label: Games.TREES[k].label })), pending: Games.GAMES[game].pending || {}, plan: ov.plans[ov.kind], taken: ov.taken[ov.kind] || [], nodes: ov.nodes[ov.kind] || [], moveMode, alignMode,
     align: ov.align[ov.kind], hotkeys: HOTKEYS, hotkeyInfo: HOTKEY_INFO, follow: !!ov.modes.follow, hookOk: hook.ok,
   };
 }
@@ -272,15 +295,16 @@ function allocateNode(id) {
 
 // ---------- messages from the windows ----------
 ipcMain.on('overlay:plan', (_e, plan) => {
-  if (!plan || !ov.plans.hasOwnProperty(plan.kind)) return;
+  if (!plan || !KINDS.includes(plan.kind)) return;
   ov.plans[plan.kind] = plan;
-  ov.kind = plan.kind; // follow the tree open in the planner
+  if (plan.kind !== ov.kind) notice = '';
+  ov.kind = plan.kind; // follow the tree (and so the game) open in the planner
   saveState(); pushUpdate();
 });
 ipcMain.on('overlay:toggle', () => toggleOverlay());
 ipcMain.on('overlay:align-mode', (_e, on) => { setAlignMode(on === undefined ? !alignMode : !!on); logLine('lining up ' + (alignMode ? 'started' : 'ended')); });
 ipcMain.on('overlay:save-align', (_e, kind, t) => {
-  if (!ov.align.hasOwnProperty(kind) || !t || !isFinite(t.scale) || !isFinite(t.tx) || !isFinite(t.ty)) return;
+  if (!KINDS.includes(kind) || !t || !isFinite(t.scale) || !isFinite(t.tx) || !isFinite(t.ty)) return;
   ov.align[kind] = { scale: t.scale, tx: t.tx, ty: t.ty };
   saveState();
 });
@@ -289,7 +313,7 @@ ipcMain.on('overlay:modes', (_e, modes) => {
   excludeFromCapture(treeWin); excludeFromCapture(overlayWin);
   saveState(); applyVisibility(); pushUpdate();
 });
-ipcMain.on('overlay:reset', (_e, kind) => { ov.taken[kind || ov.kind] = []; ov.nodes[kind || ov.kind] = []; saveState(); pushUpdate(); });
+ipcMain.on('overlay:reset', (_e, kind) => { kind = KINDS.includes(kind) ? kind : ov.kind; ov.taken[kind] = []; ov.nodes[kind] = []; saveState(); pushUpdate(); });
 ipcMain.on('overlay:step', (_e, id) => toggleStep(id));
 ipcMain.on('overlay:node', (_e, id) => allocateNode(id));
 ipcMain.on('overlay:move', (_e, on) => setMoveMode(!!on));
@@ -533,11 +557,23 @@ const HOTKEY_ACTIONS = {
   toggle: () => toggleOverlay(),
   next: () => markNext(),
   back: () => unmarkLast(),
-  tree: () => { ov.kind = ov.kind === 'passive' ? 'atlas' : 'passive'; saveState(); pushUpdate(); },
+  tree: () => switchOverlayTree(),
   move: () => setMoveMode(!moveMode),
   align: () => setAlignMode(!alignMode),
   snap: () => { if (!shown) toggleOverlay(true); setTimeout(() => snap('locate'), 150); },
 };
+// Ctrl+Shift+T: the next tree of the game the planner is in (passive <->
+// atlas in PoE 1). It never jumps to the other game.
+function switchOverlayTree() {
+  const game = gameOf(ov.kind), trees = treesOf(game);
+  if (trees.length < 2) {
+    const why = Object.values(Games.GAMES[game].pending || {})[0];
+    return flashNotice(why ? `${why}, so ${Games.GAMES[game].short} has only the passive tree here.` : 'This game has only one tree.');
+  }
+  ov.kind = trees[(trees.indexOf(ov.kind) + 1) % trees.length];
+  notice = '';
+  saveState(); pushUpdate();
+}
 function startCalibration() {
   if (!shown) toggleOverlay(true);
   if (!ov.modes.tree) { ov.modes.tree = true; saveState(); applyVisibility(); pushUpdate(); }
@@ -550,7 +586,7 @@ ipcMain.on('overlay:set-align-mode', (_e, on) => { setAlignMode(!!on); logLine('
 let calibrating = false;
 ipcMain.on('overlay:calibrating', (_e, on) => { calibrating = !!on; });
 ipcMain.on('overlay:zoom-info', (_e, info) => {
-  if (!info || !ov.align.hasOwnProperty(info.kind)) return;
+  if (!info || !KINDS.includes(info.kind)) return;
   ov.zoomInfo = Object.assign({}, ov.zoomInfo, { [info.kind]: info });
   saveState(); pushUpdate();
 });

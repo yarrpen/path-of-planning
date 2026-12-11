@@ -4,13 +4,15 @@
 <canvas id="c" width="1920" height="1080"></canvas>
 <script src="../src/games/poe1/data/passive.js"></script>
 <script src="../src/games/poe1/data/atlas.js"></script>
+<script src="../src/games/poe2/data/poe2.js"></script>
 <script src="../src/core/align.js"></script>
 <script>
 // Draws a game-like screenshot of the tree with GGG's sprites at a known
 // zoom and offset, so the matcher can be scored against the truth.
 const imgs = {};
-function load(file) {
-  return imgs[file] || (imgs[file] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = '../src/games/poe1/assets/' + file; }));
+function load(file, kind) {
+  const dir = kind === 'poe2' ? 'poe2' : 'poe1';
+  return imgs[file] || (imgs[file] = new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = `../src/games/${dir}/assets/` + file; }));
 }
 async function drawScene(kind, s, tx, ty, seed) {
   const data = TREE_DATA[kind];
@@ -43,23 +45,25 @@ async function drawScene(kind, s, tx, ty, seed) {
   g.strokeStyle = 'rgba(150, 128, 92, 0.75)';
   g.lineWidth = 10;
   g.beginPath();
-  for (const [a, b, gate] of data.edges) {
-    if (gate) continue;
+  data.edges.forEach(([a, b, gate], k) => {
+    if (gate) return;
     const A = data.nodes[a], B = data.nodes[b];
-    if (A.type === 'mastery' || B.type === 'mastery') continue;
+    if (A.type === 'mastery' || B.type === 'mastery' || A.asc !== undefined || B.asc !== undefined) return;
     g.moveTo(A.x, A.y);
-    if (A.g === B.g && A.o === B.o && A.o > 0) {
-      const gr = data.groups[A.g], r = data.radii[A.o];
+    const c = data.edgeArcs && data.edgeArcs[k];   // PoE2: arc centre per edge
+    if (c || (A.g === B.g && A.o === B.o && A.o > 0)) {
+      const gr = c ? { x: c[0], y: c[1] } : data.groups[A.g], r = c ? Math.hypot(A.x - c[0], A.y - c[1]) : data.radii[A.o];
       const a1 = Math.atan2(A.y - gr.y, A.x - gr.x);
       let d = Math.atan2(B.y - gr.y, B.x - gr.x) - a1;
       while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
       g.arc(gr.x, gr.y, r, a1, a1 + d, d < 0);
     } else g.lineTo(B.x, B.y);
-  }
+  });
   g.stroke();
   // nodes with their real icons and frames
   const S = data.sprites;
   for (const n of data.nodes) {
+    if (n.asc !== undefined) continue;   // ascendancies are in their own panel in game
     const parts = [];
     const icon = n.ic !== undefined ? data.icons[n.ic] : null;
     const alloc = rnd() < 0.15;
@@ -75,7 +79,7 @@ async function drawScene(kind, s, tx, ty, seed) {
     for (const [sk, key] of parts) {
       const sheet = S.sheets[sk]; const c = sheet && key && sheet.coords[key];
       if (!c) continue;
-      const img = await load(sheet.file);
+      const img = await load(sheet.file, kind);
       const w = c[2] / S.zoom, h = c[3] / S.zoom;
       g.drawImage(img, c[0], c[1], c[2], c[3], n.x - w / 2, n.y - h / 2, w, h);
     }

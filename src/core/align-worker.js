@@ -1,5 +1,5 @@
 self.window = self;
-importScripts('../games/poe1/data/passive.js', '../games/poe1/data/atlas.js', 'align.js');
+importScripts('../games/poe1/data/passive.js', '../games/poe1/data/atlas.js', '../games/poe2/data/poe2.js', 'align.js');
 const models = {};
 // mode 'track': quick check near the drawing's current place (background
 // correction). mode 'locate': full search (Ctrl+Shift+S), using the prior as a

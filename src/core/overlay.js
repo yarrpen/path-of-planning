@@ -18,15 +18,20 @@
   function render(d) {
     document.body.classList.toggle('move', !!d.moveMode);
     const plan = d.plan;
-    const label = d.kind === 'atlas' ? 'Atlas' : 'Passive' + (plan && plan.className ? ` · ${plan.className}` : '');
+    // the game mode picked in the planner decides which trees show here
+    const label = (d.label || (d.kind === 'atlas' ? 'Atlas tree' : 'Passive tree')) + (plan && plan.className ? ` · ${plan.className}` : '');
     $('tree').textContent = label;
+    const trees = d.trees || [];
+    const treeHint = trees.length > 1 ? trees.map(t => t.label.replace(/ tree$/, '').toLowerCase()).join(' / ') : 'other tree';
     const hk = d.hotkeys || {};
     $('foot').innerHTML = d.moveMode
       ? `Move mode: drag the title, resize from the edges, click a step to tick it. <b>${esc(keyName(hk.move || ''))}</b> to lock.`
       : '<div class="keys">' + [['next', 'step done'], ['back', 'undo step'], ['snap', 'snap to game'], ['align', 'line up by hand'],
-          ['tree', 'passive / atlas'], ['move', 'move this list'], ['toggle', 'hide overlay']]
+          ['tree', treeHint], ['move', 'move this list'], ['toggle', 'hide overlay']]
         .map(([k, label]) => `<span><b>${esc(keyName(hk[k]))}</b> ${label}</span>`).join('') + '</div>';
     const ol = $('steps');
+    const note = $('notice');
+    if (note) { note.textContent = d.notice || ''; note.hidden = !d.notice; }
     if (!plan || !plan.steps || !plan.steps.length) {
       $('progress').textContent = '';
       $('pts').textContent = '';
