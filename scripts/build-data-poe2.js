@@ -71,6 +71,8 @@ for (const [id, n] of keep) {
   if (n.weaponPassivePointsGranted) o.gwp = n.weaponPassivePointsGranted;
   if (n.unlockConstraint) o.uc = { n: n.unlockConstraint.nodes || [], a: n.unlockConstraint.ascendancy };
   if (n.grantedSkill) o.gs = n.grantedSkill;
+  // 1.0 "choose one" notables (list choices): one node, several effects
+  if (n.variantEffects) o.choices = n.variantEffects.map(e => ({ id: e.effect, s: [...(e.stats || []), ...(e.grantedSkill ? ['Grants Skill: ' + (e.grantedSkill.typeLine || e.grantedSkill.baseType)] : [])] }));
   if (n.reminderText) o.rem = n.reminderText;
   if (n.flavourText) o.fl = n.flavourText;
   if (n.icon) o.ic = n.icon;
@@ -79,6 +81,19 @@ for (const [id, n] of keep) {
 }
 
 // ---- edges: the export lists them with the arc centre for curved ones ----
+// (0.x: a top-level edges list; 1.0: each node's in/out ids, with the curved
+// ones also under the node's connections)
+if (!raw.edges) {
+  raw.edges = [];
+  const arcs = new Map();
+  for (const [id, n] of Object.entries(nodes)) for (const c of n.connections || []) {
+    arcs.set(id + ',' + c.to, c); arcs.set(c.to + ',' + id, c);
+  }
+  for (const [id, n] of Object.entries(nodes)) for (const to of n.out || []) {
+    const c = arcs.get(id + ',' + to);
+    raw.edges.push(c ? { from: id, to, orbit: c.orbit, orbitX: c.orbitX, orbitY: c.orbitY } : { from: id, to });
+  }
+}
 const edgeSet = new Set();
 const edges = [], edgeArcs = [], ascEdges = [], ascArcs = [], ascHidden = [];
 const hidden = new Set([...keep].filter(([, n]) => n.hideConnection).map(([id]) => id));
@@ -101,41 +116,25 @@ for (const e of raw.edges) {
   edges.push(pair); edgeArcs.push(arc);
 }
 
-// ---- ascendancy bubbles: every class ascendancy shares one bubble left of the tree ----
+// ---- ascendancy bubbles: every ascendancy stays where the export puts it
+// (a ring around the tree), so all of them can be shown at once like Path
+// of Building does; only the chosen one can be allocated ----
 const main = out.filter(o => !o.asc);
 const minX = Math.min(...main.map(o => o.x)), maxX = Math.max(...main.map(o => o.x));
 const minY = Math.min(...main.map(o => o.y)), maxY = Math.max(...main.map(o => o.y));
 const ascendancies = [];
 const grp = {};
 for (const o of out) if (!grp[o.g]) grp[o.g] = { x: groups[o.g].x, y: groups[o.g].y };
-// each ascendancy tree is centred in the bubble (by its bounding box)
+// each bubble is centred on its tree's bounding box
 const middle = list => [(Math.min(...list.map(o => o.x)) + Math.max(...list.map(o => o.x))) / 2, (Math.min(...list.map(o => o.y)) + Math.max(...list.map(o => o.y))) / 2];
-let bubbleR = 0;
-for (const id of Object.keys(ascOf)) {
-  const list = out.filter(o => o.asc === id);
-  if (!list.length) continue;
-  const [mx, my] = middle(list);
-  bubbleR = Math.max(bubbleR, ...list.map(o => Math.hypot(o.x - mx, o.y - my)));
-}
-bubbleR += 200;
-const centre = [minX - bubbleR - 900, 0];
-const arcShift = new Map();
 for (const [id, a] of Object.entries(ascOf)) {
   const list = out.filter(o => o.asc === id);
   const start = list.find(o => o.type === 'ascStart');
   if (!start) continue;
   const [mx, my] = middle(list);
-  const dx = centre[0] - mx, dy = centre[1] - my;
-  const moved = new Set();
-  for (const o of list) {
-    o.x = r1(o.x + dx); o.y = r1(o.y + dy);
-    if (!moved.has(o.g)) { moved.add(o.g); grp[o.g] = { x: r1(groups[o.g].x + dx), y: r1(groups[o.g].y + dy) }; }
-  }
-  arcShift.set(id, [dx, dy]);
-  const radius = Math.max(...list.map(o => Math.hypot(o.x - centre[0], o.y - centre[1]))) + 150;
-  ascendancies.push({ id, name: a.name, cls: a.cls, index: a.index, start: index.get(String(start.id)), x: centre[0], y: centre[1], r: Math.round(radius) });
+  const radius = Math.max(...list.map(o => Math.hypot(o.x - mx, o.y - my))) + 80;
+  ascendancies.push({ id, name: a.name, cls: a.cls, index: a.index, start: index.get(String(start.id)), x: r1(mx), y: r1(my), r: Math.round(radius) });
 }
-ascEdges.forEach(([a], k) => { const s = arcShift.get(out[a].asc); if (ascArcs[k] && s) ascArcs[k] = [r1(ascArcs[k][0] + s[0]), r1(ascArcs[k][1] + s[1])]; });
 ascendancies.sort((a, b) => a.cls - b.cls || a.index - b.index);
 
 // ---- overrides: some passives change per class; attribute nodes pick one of three ----
@@ -194,14 +193,14 @@ const data = {
   game: 'poe2',
   version,
   // 0.5: 123 passive points (99 from levels, 24 from quests), 24 weapon set
-  // points, 8 ascendancy points. 1.0 may change these: check after launch.
+  // points, 8 ascendancy points. The 1.0 patch notes don't change them.
   points: 123,
   weaponSetPoints: 24,
   ascendancyPoints: 8,
   classes: classes.map(c => c.name),
   classAttr: classes.map(c => [c.base_str, c.base_dex, c.base_int]),
   radii: [...radii].map(r => r || 0),
-  bounds: [Math.min(minX, centre[0] - bubbleR) - 400, Math.min(minY, -bubbleR) - 400, maxX + 400, Math.max(maxY, bubbleR) + 400],
+  bounds: [Math.min(minX, ...ascendancies.map(a => a.x - a.r)) - 400, Math.min(minY, ...ascendancies.map(a => a.y - a.r)) - 400, Math.max(maxX, ...ascendancies.map(a => a.x + a.r)) + 400, Math.max(maxY, ...ascendancies.map(a => a.y + a.r)) + 400],
   sprites: { zoom: 0.5, sheets },
   icons,
   ascendancies,
