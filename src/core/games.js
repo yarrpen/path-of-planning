@@ -9,16 +9,15 @@
   'use strict';
   const GAMES = {
     poe1: { name: 'Path of Exile', short: 'PoE 1', trees: ['passive', 'atlas'], assets: 'games/poe1/assets/' },
-    poe2: {
-      name: 'Path of Exile 2', short: 'PoE 2', trees: ['poe2'], assets: 'games/poe2/assets/',
-      // trees the game has that the planner can't offer yet, and why
-      pending: { atlas: 'Atlas tree: GGG has not published a PoE2 atlas tree export yet' },
-    },
+    poe2: { name: 'Path of Exile 2', short: 'PoE 2', trees: ['poe2', 'poe2atlas'], assets: 'games/poe2/assets/' },
+    // a game can list trees it has but the planner can't offer yet, and why:
+    // pending: { atlas: 'Atlas tree: ...' }
   };
   // Features per tree:
   //   classes     class start, class and ascendancy pickers, ascendancy bubbles
   //   bloodlines  PoE1 Bloodline ascendancies (shared ascendancy points)
   //   pobCode     the build copies as a Path of Building code (else this app's build code)
+  //   atlas       an atlas tree (the Atlas tab; league mechanic groups)
   const TREES = {
     passive: {
       game: 'poe1', label: 'Passive tree', defaultClass: 3,
@@ -26,13 +25,17 @@
       versionText: v => `Official passive tree data ${v} (Covens)`,
     },
     atlas: {
-      game: 'poe1', label: 'Atlas tree', defaultClass: 0,
+      game: 'poe1', label: 'Atlas tree', defaultClass: 0, atlas: true,
       versionText: v => `Official atlas tree data ${v} (Covens)`,
     },
     poe2: {
       game: 'poe2', label: 'Passive tree', defaultClass: 1,
       classes: true,
       versionText: v => `Official Path of Exile 2 passive tree data ${v}`,
+    },
+    poe2atlas: {
+      game: 'poe2', label: 'Atlas tree', defaultClass: 0, atlas: true,
+      versionText: v => `Path of Exile 2 atlas tree from the game files ${v} (RePoE)`,
     },
   };
   const api = {

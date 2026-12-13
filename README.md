@@ -1,7 +1,7 @@
 # Path of Planning (3.30 Covens)
 
 A Windows desktop planner for the Path of Exile 1 passive skill tree and atlas
-passive tree, and the Path of Exile 2 passive tree. Click the nodes you want
+passive tree, and the Path of Exile 2 passive and atlas trees. Click the nodes you want
 and the app finds the path that reaches all of them for the fewest points.
 
 ## Running it
@@ -333,7 +333,7 @@ pick.
 
 The **PoE 1 / PoE 2** switch at the top of the panel changes game; each game
 keeps its own builds and reopens the tree you had open. PoE2 has the passive
-tree only for now:
+tree and the atlas tree:
 
 - Class and ascendancy pickers. Classes that share a start (Witch and
   Sorceress...) share it on the tree; classes the data lists without
@@ -360,7 +360,16 @@ tree only for now:
   grant passive points are all counted.
 - Copy build code copies this planner's own code. Path of Building 2 codes,
   items, gems and calcs wait for PoE2 1.0's data.
-- No PoE2 atlas tree: GGG hasn't published a PoE2 atlas export.
+- **Atlas tree** (1.0): the core tree (75 points to fill) with the league
+  trees round it (Abyss, Breach, Delirium, Expedition, Incursion, Ritual),
+  laid out as in game. Each league tree starts from its own start, so paths
+  never spend core points on it; the panel shows core points out of 75 and
+  each league tree's points apart (those come from its pinnacle bosses).
+  Unique map rewards (Greater Gifts...) cost nothing. Highlight groups works
+  as on the PoE1 atlas. The "choose a bonus" keystones (Desert Mastery...)
+  show their text but not their options: the game data doesn't list them.
+  Node art: icons the PoE2 atlas shares with the PoE1 atlas use GGG's PoE1
+  sheets; the rest show a PoE1 icon of the same mechanic.
 
 ## Tree data
 
@@ -372,6 +381,12 @@ Data comes from Grinding Gear Games' official exports:
   ("1.0.0 preview", 2026-12-11), with its sprite sheets (`src/games/poe2/assets/poe2-*.webp`). For a new
   PoE2 patch: `git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x`
   then `npm run data:poe2 -- /tmp/poe2x <version>`.
+- PoE2 atlas tree: GGG publishes no PoE2 atlas export, so it comes from
+  RePoE's PoE2 game-data export (`repoe-fork/poe2`, MIT,
+  `data/passive_skill_trees/Atlas.json`, game version 1.0.0.3.3, 2026-12-13).
+  To refresh: `git clone --depth 1 --filter=blob:none --sparse https://github.com/repoe-fork/poe2 /tmp/repoe2`,
+  `git -C /tmp/repoe2 sparse-checkout set data/passive_skill_trees`, then
+  `npm run data:poe2atlas -- /tmp/repoe2` (packs its icons with Python + Pillow).
 
 ## Code layout
 
@@ -385,11 +400,13 @@ Data comes from Grinding Gear Games' official exports:
   (`clusters.js` layout, `clusters-ui.js`), the jewel box and radius rings
   (`jewels-ui.js`), the timeless jewel finder (`timeless.js`,
   `timeless-ui.js`), items and calcs (`calc.js`, `buildpanel.js`,
-  `build.js`), atlas league-mechanic groups (`atlas.js`) and tree links /
+  `build.js`), the atlas (`atlas.js`, using the shared league-mechanic
+  groups in `src/core/atlas-groups.js`) and tree links /
   PoB codes (`treelink.js`).
 - `src/games/poe2/`: Path of Exile 2: its data and sprites, and `rules.js`
   (weapon sets, attribute passives, class overrides, the Oracle's hidden
-  passives, granted points).
+  passives, granted points) and `atlas.js` (atlas art, core and league tree
+  points).
 
 Each game module registers with `Games.define(game, (core, shared) => hooks,
 { kinds })`. The core calls its hooks (`nodeParts`, `beforeSolve`,

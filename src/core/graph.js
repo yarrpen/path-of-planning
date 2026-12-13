@@ -15,6 +15,13 @@
         for (const v of base[y]) if (v !== x && !lists[x].includes(v)) { lists[x].push(v); lists[v].push(x); }
       }
     }
+    // PoE2 atlas: each league subtree has its own start, always allocated.
+    // They count as part of the root: its neighbours are the root's too.
+    if (opts.root === data.startIndex) {
+      for (const r of data.extraRoots || []) {
+        for (const v of base[r]) if (!lists[opts.root].includes(v)) { lists[opts.root].push(v); lists[v].push(opts.root); }
+      }
+    }
     const adj = lists.map(l => Int32Array.from(l));
     const noPass = new Uint8Array(n);
     const blocked = new Uint8Array(n);
@@ -27,7 +34,7 @@
     return { n, adj, noPass, blocked };
   }
   function startIndexFor(data, classIndex) {
-    if (data.kind === 'atlas') return data.startIndex;
+    if (data.startIndex != null) return data.startIndex;   // atlas trees
     // (PoE2 starts are shared by two classes: cls is a list there)
     return data.nodes.findIndex(nd => nd.type === 'start' && (Array.isArray(nd.cls) ? nd.cls.includes(classIndex) : nd.cls === classIndex));
   }

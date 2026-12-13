@@ -9,10 +9,10 @@ const Games = require(src('core/games.js'));
 const { solve } = require(src('core/solver.js'));
 const { buildGraph, startIndexFor } = require(src('core/graph.js'));
 
-// games: every tree belongs to a game, PoE2 has no atlas yet
+// games: every tree belongs to a game; each game has an atlas
 for (const [kind, t] of Object.entries(Games.TREES)) assert(Games.GAMES[t.game].trees.includes(kind), kind);
 assert(Games.has('poe2', 'classes') && !Games.has('poe2', 'bloodlines') && Games.has('passive', 'bloodlines') && !Games.has('poe2', 'pobCode'));
-assert(Games.GAMES.poe2.pending.atlas);
+assert(Games.has('poe2atlas', 'atlas') && Games.has('atlas', 'atlas') && !Games.has('poe2', 'atlas') && !Games.has('poe2atlas', 'classes'));
 
 // data shape
 assert.strictEqual(data.kind, 'poe2');
@@ -60,3 +60,35 @@ for (const c of lw.choices) assert(data.nodes.filter(n => n.uc && n.uc.e && n.uc
 const arena = data.nodes.find(n => n.name === 'Master of the Arena');
 assert(arena.uc && arena.uc.n.length === 2 && !arena.uc.a, 'main-tree prerequisites');
 console.log('poe2 tests ok');
+
+// ---- PoE2 atlas: the core and one subtree per league, each with its start ----
+require(src('games/poe2/data/poe2atlas.js'));
+const atlas = window.TREE_DATA.poe2atlas;
+assert.strictEqual(atlas.kind, 'poe2atlas');
+assert.strictEqual(atlas.edges.length, atlas.edgeArcs.length, 'atlas arc list lines up');
+for (const m of ['Core atlas', 'Abyss', 'Breach', 'Delirium', 'Expedition', 'Incursion', 'Ritual']) assert(atlas.mechanics.includes(m), m);
+assert.strictEqual(atlas.extraRoots.length, atlas.mechanics.length - 1, 'one start per league tree');
+const aRoot = startIndexFor(atlas, 0);
+assert.strictEqual(aRoot, atlas.startIndex);
+assert.strictEqual(atlas.nodes[aRoot].m, 0);
+assert(atlas.nodes.every(n => n.s.length || n.type === 'start'), 'every passive has stats');
+assert(atlas.nodes.filter(n => n.ic !== undefined && n.type !== 'start').every(n => atlas.sprites.sheets[n.type + 'Active'].coords[atlas.icons[n.ic]]), 'every passive has art');
+{
+  const graph = buildGraph(atlas, { root: aRoot, avoid: [] });
+  // every passive is reachable, and a league start's neighbour costs one point
+  const all = atlas.nodes.map((n, i) => i).filter(i => atlas.nodes[i].type !== 'start');
+  assert.strictEqual(solve(graph, aRoot, all).unreachable.length, 0, 'whole atlas reachable');
+  for (const r of atlas.extraRoots) {
+    const v = graph.adj[r][0];
+    const res = solve(graph, aRoot, [v]);
+    assert.strictEqual(res.cost, 1, atlas.mechanics[atlas.nodes[r].m] + ' first passive costs 1');
+    // nothing in a league tree is paid for with core passives
+    assert(res.nodes.every(i => i === aRoot || atlas.nodes[i].m === atlas.nodes[r].m), 'stays in its tree');
+  }
+  // a core keystone and a Breach notable: the paths don't mix
+  const ks = atlas.nodes.findIndex(n => n.m === 0 && n.type === 'keystone');
+  const br = atlas.nodes.findIndex(n => atlas.mechanics[n.m] === 'Breach' && n.type === 'notable');
+  const both = solve(graph, aRoot, [ks, br]);
+  assert.strictEqual(both.cost, solve(graph, aRoot, [ks]).cost + solve(graph, aRoot, [br]).cost, 'core and Breach paths add up');
+}
+console.log('poe2 atlas tests ok');

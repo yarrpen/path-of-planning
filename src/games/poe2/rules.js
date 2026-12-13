@@ -240,4 +240,4 @@ Games.define('poe2', core => {
     },
     loadBuild: (obj, st) => { st.wsets = obj.wsets || {}; st.attrs = obj.attrs || {}; st.attrDefault = obj.attrDefault || null; },
   };
-});
+}, { kinds: ['poe2'] });
