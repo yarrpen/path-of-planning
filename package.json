@@ -15,7 +15,8 @@
     "itemart": "node scripts/extract-item-art.js",
     "uniques": "node scripts/extract-uniques.js",
     "timeless": "node scripts/fetch-timeless.js",
-    "data:poe2": "node scripts/build-data-poe2.js"
+    "data:poe2": "node scripts/build-data-poe2.js",
+    "data:poe2atlas": "node scripts/build-data-poe2-atlas.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",

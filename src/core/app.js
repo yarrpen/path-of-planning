@@ -628,12 +628,19 @@
     hook('afterSolve');
     allocated = new Set(res.nodes);
     for (const i of ascAllocated) allocated.add(i);
+    // PoE2 atlas: league subtree starts are always allocated
+    const extraRoots = T().data.extraRoots || [];
+    for (const i of extraRoots) allocated.add(i);
     hook('afterAlloc');
     const key = (a, b) => Math.min(a, b) * 100000 + Math.max(a, b);
     allocatedEdges = new Set();
     for (const [a, b] of res.edges) {
       const k = key(a, b);
       if (T().edgeKeys.has(k)) { allocatedEdges.add(k); continue; }
+      // a step out of a league subtree's start (the solver walks it from the root)
+      const root = rootIndex(), v = a === root ? b : b === root ? a : -1;
+      const sub = v < 0 ? undefined : extraRoots.find(r => T().edgeKeys.has(key(r, v)));
+      if (sub !== undefined) { allocatedEdges.add(key(sub, v)); continue; }
       // a gateway hop: light up the gateway link and the partner's edge
       for (const [g, v] of [[a, b], [b, a]]) {
         const partner = T().gatePartner.get(g);
@@ -916,8 +923,8 @@
     $('gamePoe1').classList.toggle('active', game === 'poe1');
     $('gamePoe2').classList.toggle('active', game === 'poe2');
     $('gamePoe2').hidden = !DATA.poe2;
-    $('tabPassive').classList.toggle('active', state.kind !== 'atlas');
-    $('tabAtlas').classList.toggle('active', state.kind === 'atlas');
+    $('tabPassive').classList.toggle('active', !F('atlas'));
+    $('tabAtlas').classList.toggle('active', F('atlas'));
     $('tabAtlas').classList.toggle('pending', !!pending.atlas);
     $('tabAtlas').title = pending.atlas || '';
     $('version').textContent = Games.TREES[state.kind].versionText(data.version);
@@ -1654,7 +1661,7 @@
   $('tabAtlas').onclick = () => {
     const pending = Games.GAMES[gameKind()].pending || {};
     if (pending.atlas) return toast(pending.atlas, 4000);
-    switchTree('atlas');
+    switchTree(Games.GAMES[gameKind()].trees.find(k => Games.has(k, 'atlas')));
   };
   // PoE 1 / PoE 2: each game reopens the tree it had open last
   function switchGame(game) {
