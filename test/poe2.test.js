@@ -59,6 +59,11 @@ assert(data.nodes.filter(n => n.ph === lw.id).length === 4, 'warband placeholder
 for (const c of lw.choices) assert(data.nodes.filter(n => n.uc && n.uc.e && n.uc.e.includes(c.id)).length === 4, 'warband passives ' + c.id);
 const arena = data.nodes.find(n => n.name === 'Master of the Arena');
 assert(arena.uc && arena.uc.n.length === 2 && !arena.uc.a, 'main-tree prerequisites');
+// patched since GGG's export (game 1.0.0.5.3): this link was removed
+{
+  const a = data.nodes.findIndex(n => n.id === 37084), b = data.nodes.findIndex(n => n.id === 58815);
+  assert(a >= 0 && b >= 0 && !data.edges.some(([x, y]) => (x === a && y === b) || (x === b && y === a)), 'removed Two Handed Damage link');
+}
 console.log('poe2 tests ok');
 
 // ---- PoE2 atlas: the core and one subtree per league, each with its start ----
@@ -91,4 +96,5 @@ assert(atlas.nodes.filter(n => n.ic !== undefined && n.type !== 'start').every(n
   const both = solve(graph, aRoot, [ks, br]);
   assert.strictEqual(both.cost, solve(graph, aRoot, [ks]).cost + solve(graph, aRoot, [br]).cost, 'core and Breach paths add up');
 }
+assert(atlas.nodes.find(n => n.name === 'Desert Adept').s.some(l => /Additional Rare Monster/.test(l)), 'Desert Adept as reworked in 1.0.0c');
 console.log('poe2 atlas tests ok');

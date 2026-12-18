@@ -380,10 +380,14 @@ Data comes from Grinding Gear Games' official exports:
 - PoE2 passive tree: `grindinggear/poe2-skilltree-export`, tag 1.0.0
   ("1.0.0 preview", 2026-12-11), with its sprite sheets (`src/games/poe2/assets/poe2-*.webp`). For a new
   PoE2 patch: `git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x`
-  then `npm run data:poe2 -- /tmp/poe2x <version>`.
+  then `npm run data:poe2 -- /tmp/poe2x <version> [RePoE PoE2 checkout]`. With
+  the RePoE checkout (see below), links the game has removed since GGG's
+  export are dropped: as of game 1.0.0.5.3 (Dec 18) that is one link between
+  two Two Handed Damage passives. Passive stats in the game files still match
+  GGG's export.
 - PoE2 atlas tree: GGG publishes no PoE2 atlas export, so it comes from
   RePoE's PoE2 game-data export (`repoe-fork/poe2`, MIT,
-  `data/passive_skill_trees/Atlas.json`, game version 1.0.0.3.3, 2026-12-13).
+  `data/passive_skill_trees/Atlas.json`, game version 1.0.0.5.3, 2026-12-18: has 1.0.0c's Desert Adept rework).
   To refresh: `git clone --depth 1 --filter=blob:none --sparse https://github.com/repoe-fork/poe2 /tmp/repoe2`,
   `git -C /tmp/repoe2 sparse-checkout set data/passive_skill_trees`, then
   `npm run data:poe2atlas -- /tmp/repoe2` (packs its icons with Python + Pillow).

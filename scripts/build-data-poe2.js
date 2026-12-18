@@ -3,9 +3,13 @@
 // data file the planner loads for PoE2: src/games/poe2/data/poe2.js, plus
 // its sprite sheets in src/games/poe2/assets/poe2-*.webp.
 //
-// Usage: npm run data:poe2 -- <poe2-skilltree-export checkout> [version]
+// Usage: npm run data:poe2 -- <poe2-skilltree-export checkout> [version] [repoe-fork/poe2 checkout]
 //   e.g. git clone --depth 1 https://github.com/grindinggear/poe2-skilltree-export /tmp/poe2x
 //        npm run data:poe2 -- /tmp/poe2x 0.5.5
+//
+// GGG's export can lag behind the game's patches. With a RePoE PoE2 checkout
+// (data/passive_skill_trees/Default.json, read from the current game files)
+// as the third argument, links the game has since removed are dropped too.
 //
 // The output has the same shape as the PoE1 passive data (scripts/build-data.js)
 // so the shared renderer, solver and panels work on it, plus the PoE2-only
@@ -146,6 +150,17 @@ if (!raw.edges) {
     const c = arcs.get(id + ',' + to);
     raw.edges.push(c ? { from: id, to, orbit: c.orbit, orbitX: c.orbitX, orbitY: c.orbitY } : { from: id, to });
   }
+}
+// links the current game files no longer have (patched since GGG's export)
+const GAME = process.argv[4];
+if (GAME) {
+  const game = JSON.parse(fs.readFileSync(path.join(GAME, 'data', 'passive_skill_trees', 'Default.json'), 'utf8'));
+  const has = new Set();
+  for (const g of game.groups) for (const p of g.passives) for (const t of p.connections) { has.add(p.hash + ',' + t); has.add(t + ',' + p.hash); }
+  const known = id => game.passives[String(id)] !== undefined;
+  const dropped = raw.edges.filter(e => known(e.from) && known(e.to) && !has.has(e.from + ',' + e.to));
+  raw.edges = raw.edges.filter(e => !dropped.includes(e));
+  for (const e of dropped) console.log(`dropped link ${nodes[e.from].name} (${e.from}) - ${nodes[e.to].name} (${e.to}): not in the game files`);
 }
 const edgeSet = new Set();
 const edges = [], edgeArcs = [], ascEdges = [], ascArcs = [], ascHidden = [];
